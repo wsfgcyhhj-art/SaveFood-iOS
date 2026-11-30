@@ -208,10 +208,15 @@ function business() {
     ${telegramButton()}${achievements()}<h3>История и активные отгрузки</h3>${state.mine.map(r => requestCard(r)).join('')}</div>${navbar('business')}`;
 }
 
+function farmerRoute(food) {
+  const target=nearest(food).find(p=>p.id===state.farmer.point_id);
+  return target ? `<p class="caption">~${target.distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(target.distance*4))} мин при 15 км/ч</p>${button('Показать маршрут','route:'+food.id,'secondary')}<a class="inline-link" href="${twoGis(food,target)}" target="_blank" rel="noopener">Открыть маршрут в 2GIS ↗</a>` : '';
+}
+
 function farmer() {
   const f = state.farmer;
   return header('Кабинет фермера', esc(f.name || '')) + `<div class="scroll content narrow"><section class="card"><h3>Моя точка приёма</h3><p>${esc(f.address || '')}</p><p>Сегодня принято: <strong>${f.received_today_kg || 0} кг</strong> · Доступно: ${f.remaining_kg || 0} кг</p><form id="farmer-form" class="column">${input('Лимит приёма на сегодня, кг', 'daily_limit_kg', f.daily_limit_kg ?? 100, 'number', 'min="0" max="10000" step="0.01"')}<label><input name="is_active" type="checkbox" ${f.is_active ? 'checked' : ''}> Точка открыта</label><fieldset><legend>Принимаемые фракции</legend>${Object.entries(fractions).map(([k, v]) => `<label class="fraction"><input name="fractions" type="checkbox" value="${k}" ${f.fractions?.includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</fieldset><button class="button">Сохранить точку</button></form></section>
-    <h3>Входящие партии · На переработку</h3><p class="caption muted">Пунктир — прямая до вашей точки, не дорожный маршрут.</p><div id="farmer-map" class="map-canvas" aria-label="Карта партий на переработку"></div>${state.incoming.map(r => `<div class="card" data-farmer-request="${r.id}"><h3>${esc(r.title || 'Партия #' + r.id)} · ${r.weight_kg} кг</h3><p>${esc(r.address)} · ${labels[r.status]}</p><p>${esc(r.description)}</p>${r.status === 'PICKED_UP' ? `<label class="field"><span>Фракция приёмки</span><select class="input" id="fraction-${r.id}">${(f.fractions || []).map(k => `<option value="${k}">${fractions[k]}</option>`).join('')}</select></label>${button('Подтвердить приёмку партии', 'receive:' + r.id)}` : ''}</div>`).join('') || empty('Подходящих партий пока нет.')}${telegramButton()}${achievements()}</div>${navbar('farmer')}`;
+    <h3>Входящие партии · На переработку</h3><p class="caption muted">Пунктир — прямая до вашей точки, не дорожный маршрут.</p><div id="farmer-map" class="map-canvas" aria-label="Карта партий на переработку"></div>${state.incoming.map(r => `<div class="card" data-farmer-request="${r.id}"><h3>${esc(r.title || 'Партия #' + r.id)} · ${r.weight_kg} кг</h3><p>${esc(r.address)} · ${labels[r.status]}</p><p>${esc(r.description)}</p>${farmerRoute(r)}${r.status === 'PICKED_UP' ? `<label class="field"><span>Фракция приёмки</span><select class="input" id="fraction-${r.id}">${(f.fractions || []).map(k => `<option value="${k}">${fractions[k]}</option>`).join('')}</select></label>${button('Подтвердить приёмку партии', 'receive:' + r.id)}` : ''}</div>`).join('') || empty('Подходящих партий пока нет.')}${telegramButton()}${achievements()}</div>${navbar('farmer')}`;
 }
 
 function certificate() {
@@ -264,7 +269,7 @@ function makeMap(id, center = [42.8746, 74.5698], zoom = 13) {
 function mountMaps() {
   if (document.querySelector('#farmer-map')) {
     const map = makeMap('farmer-map');
-    const point=state.points.find(p=>p.id===state.farmer.point_id), food=state.incoming.find(f=>f.status!=='DELIVERED');
+    const point=state.points.find(p=>p.id===state.farmer.point_id), food=state.incoming.find(f=>f.id===state.selected)||state.incoming.find(f=>f.status!=='DELIVERED');
     if(point&&food){pin(L,[Number(point.latitude),Number(point.longitude)],'POINT').addTo(map);L.polyline([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);}
     state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => pin(L,[Number(f.latitude), Number(f.longitude)],'RECYCLING').addTo(map).bindTooltip(f.title || 'Партия'));
   }
@@ -377,7 +382,7 @@ async function action(value) {
   state.error = '';
   if (name === 'copy-code') { await work(async()=>{await navigator.clipboard.writeText(state.coupon.qr_code_token);state.copied=true;state.message='Код скопирован.';}); return; }
   if (name === 'preset') { await work(async()=>{const presets={plov:['Свежий плов и самса','Свежий плов, приготовлен сегодня'],bread:['Выпечка из пекарни','Свежий хлеб и выпечка'],scraps:['Овощные очистки для фермы','Овощные очистки, только для компоста и корма']}; const item=presets[id];if(!item)throw Error('Неизвестный образец');const r=await fetch('/assets/'+id+'.jpg');if(!r.ok)throw Error('Фото недоступно');await selectPhoto(new File([await r.blob()],id+'.jpg',{type:'image/jpeg'}));Object.assign(state.form,{title:item[0],description:item[1],weight_kg:'3',expiry_info:'Сегодня; осмотр при заборе',storage_conditions:'Требует подтверждения отправителем',address:'Бишкек, проспект Чуй (демо)',pickup_time_window:'По договорённости'});state.message='Демо-образец выбран. Проверьте адрес и условия перед публикацией.';});document.querySelector('#food-form')?.requestSubmit();return;}
-  if(name==='route'){state.selected=Number(id);render();return;}
+  if(name==='route'){state.selected=Number(id);render();document.querySelector('#requests-map,#farmer-map')?.scrollIntoView({block:'center'});return;}
   if (name === 'print-certificate') { window.print(); return; }
   if (name === 'close-telegram') { state.telegramModal = false; render(); return; }
   if (['telegram', 'telegram-new', 'telegram-refresh', 'telegram-unlink', 'pos-generate', 'pos-revoke', 'pos-simulate', 'receive'].includes(name)) {
