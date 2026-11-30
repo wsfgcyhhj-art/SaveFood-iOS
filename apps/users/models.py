@@ -9,6 +9,8 @@ class CustomUser(AbstractUser):
         VOLUNTEER = 'volunteer', 'Волонтёр'
         MANAGER = 'manager', 'Менеджер волонтёрской организации'
         ADMIN = 'admin', 'Администратор'
+        BUSINESS = 'business', 'Заведение / HoReCa'
+        FARMER = 'farmer', 'Фермер / Переработчик'
 
     username = None
     email = models.EmailField(unique=True, verbose_name='Email')
@@ -29,6 +31,10 @@ class CustomUser(AbstractUser):
     is_email_verified = models.BooleanField(default=False, verbose_name='Email подтверждён')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата создания')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата изменения')
+
+    telegram_chat_id = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    telegram_link_code = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    telegram_link_expires_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['full_name']

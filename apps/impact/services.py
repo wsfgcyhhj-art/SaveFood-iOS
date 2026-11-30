@@ -1,0 +1,106 @@
+import hashlib
+import secrets
+from decimal import Decimal
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Q, Sum
+from apps.requests.models import FoodRequest
+from apps.requests.ai_service import calculate_points_reward
+from .models import Badge, UserBadge, NotificationLog
+
+BADGES = [
+    ('first', '🌱', 'Первый шаг', 'Первая созданная или доставленная заявка', 'first_request', 1),
+    ('bishkek', '🏙️', 'Спасатель Бишкека', 'Спасено 10 кг еды', 'saved_kg', 10),
+    ('hero', '🌍', 'Эко-герой', 'Спасено 50 кг еды', 'saved_kg', 50),
+    ('lightning', '⚡', 'Молниеносный волонтёр', 'Завершено 5 доставок', 'deliveries', 5),
+    ('zero', '♻️', 'Нулевой отход', 'Партия передана на переработку', 'recycling', 1),
+    ('ambassador', '🎟️', 'Амбассадор SaveFood', 'Первый обмен баллов на купон', 'redemptions', 1),
+]
+
+
+def seed_badges():
+    for code, icon, name, description, metric, target in BADGES:
+        Badge.objects.update_or_create(code=code, defaults=dict(icon=icon, name=name,
+            description=description, metric=metric, target=target))
+
+
+def metrics(user):
+    involved = FoodRequest.objects.filter(Q(donor=user) | Q(volunteer=user))
+    picked = involved.filter(status__in=['PICKED_UP', 'DELIVERED'])
+    return {
+        'first_request': int(involved.filter(Q(donor=user) | Q(status='DELIVERED')).exists()),
+        'saved_kg': picked.filter(final_category='EDIBLE').aggregate(n=Sum('weight_kg'))['n'] or Decimal(0),
+        'deliveries': involved.filter(volunteer=user, status='DELIVERED').count(),
+        'recycling': involved.filter(final_category='RECYCLING', status='DELIVERED').count(),
+        'redemptions': user.redeemed_rewards.count(),
+    }
+
+
+def award_badges(user):
+    values = metrics(user)
+    for badge in Badge.objects.all():
+        if values.get(badge.metric, 0) >= badge.target:
+            UserBadge.objects.get_or_create(user=user, badge=badge)
+    return values
+
+
+def enqueue(log_id):
+    # The persisted outbox is retried by beat if Redis is temporarily unavailable.
+    from .tasks import send_notification
+    try:
+        send_notification.apply_async(args=[log_id], retry=False)
+    except Exception:
+        pass
+
+
+def notify(user, event, text, food=None):
+    if food:
+        log, created = NotificationLog.objects.get_or_create(user=user, food_request=food,
+            event=event, defaults={'text': text})
+    else:
+        log, created = NotificationLog.objects.create(user=user, event=event, text=text), True
+    if created:
+        if not settings.TELEGRAM_BOT_TOKEN or not user.telegram_chat_id:
+            log.status = 'logged'
+            log.error = 'bot_not_configured' if not settings.TELEGRAM_BOT_TOKEN else 'chat_not_linked'
+            log.save(update_fields=['status', 'error'])
+        else:
+            transaction.on_commit(lambda: enqueue(log.pk))
+    return log
+
+
+def food_changed(food, created):
+    award_badges(food.donor)
+    if food.volunteer_id:
+        award_badges(food.volunteer)
+    text = (f'Заявка #{food.pk}: {food.get_status_display()} · {food.weight_kg} кг · '
+            f'{food.get_final_category_display()} · {food.address}')
+    if created:
+        for user in get_user_model().objects.filter(role='volunteer', is_active=True, is_verified=True):
+            notify(user, 'CREATED', text, food)
+    elif food.status in ['ACCEPTED', 'PICKED_UP', 'DELIVERED']:
+        if food.status == 'PICKED_UP':
+            text += f' · Начислено {food.points_reward} баллов'
+        notify(food.donor, food.status, text, food)
+
+
+def key_hash(key):
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def new_pos_key(profile):
+    key = 'sf_pos_' + secrets.token_urlsafe(32)
+    profile.pos_key_hash = key_hash(key)
+    profile.pos_key_hint = key[:10] + '…' + key[-4:]
+    profile.save(update_fields=['pos_key_hash', 'pos_key_hint'])
+    return key
+
+
+def create_batch(user, data):
+    kind = data.pop('food_kind', 'ingredients')
+    category = 'RECYCLING' if kind == 'recycling' else 'EDIBLE'
+    return FoodRequest.objects.create(donor=user, **data, food_type=kind,
+        ai_category=category, final_category=category,
+        ai_comment='Предварительная категория по данным заведения/POS. Нужен осмотр волонтёра.',
+        points_reward=calculate_points_reward(category, float(data['weight_kg'])))

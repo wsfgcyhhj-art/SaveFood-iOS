@@ -198,6 +198,8 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 ).first()
                 if not point:
                     raise serializers.ValidationError({'dropoff_point_id': 'Нужна активная точка для этой категории еды.'})
+                if hasattr(point, 'farmer_profile'):
+                    raise serializers.ValidationError('Приёмку на ферме подтверждает владелец в кабинете фермера.')
                 food_request.dropoff_point = point
 
             food_request.status = FoodRequestStatus.DELIVERED

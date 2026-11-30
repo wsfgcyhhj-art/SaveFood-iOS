@@ -85,7 +85,7 @@ class AuthViewSet(viewsets.GenericViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         role = serializer.validated_data['role']
-        user = User.objects.filter(email=f'{role}@demo.savefood.test', role=role).first()
+        user = User.objects.filter(email=f"{'b2b' if role == 'business' else role}@demo.savefood.test", role=role).first()
         if not user or not user.is_active or (role == 'volunteer' and not user.is_verified):
             raise PermissionDenied('Demo-аккаунт недоступен. Запустите seed_demo или проверьте доступ.')
         tokens = RefreshToken.for_user(user)

@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     'apps.dropoff_points',
     'apps.rewards',
     'apps.analytics',
+    'apps.impact',
 
     'rest_framework',
     'rest_framework.authtoken',
@@ -178,3 +179,7 @@ if PRODUCTION:
     from .prod import *
 else:
     from .local import *
+
+TELEGRAM_BOT_TOKEN = config('TELEGRAM_BOT_TOKEN', default='')
+TELEGRAM_BOT_USERNAME = config('TELEGRAM_BOT_USERNAME', default='')
+TELEGRAM_WEBHOOK_SECRET = config('TELEGRAM_WEBHOOK_SECRET', default='')
