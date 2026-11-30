@@ -88,3 +88,24 @@ docker compose -p savefood -f docker-compose.yml -f docker-compose.staging.yml l
 Повторите браузерный сценарий из README на домене staging. Не используйте обход проверки TLS.
 При обновлении сохраните `.env`, резервную копию PostgreSQL и медиа; не применяйте `down -v`.
 Ветки `main` и `dev` не используются для прямой публикации этих изменений.
+
+
+## Roadmap на живом стенде
+
+Добавлены business/farmer, 6 бейджей, рейтинг, B2B/ESG, фермерская приёмка, POS и PWA.
+MR !5 перенёс реализацию из devops в staging. Перед миграциями сделана резервная копия
+в /root/savefood-backup-before-roadmap (database.sql, media.tar.gz, source.tar.gz с .env).
+Проверено сохранение прежних балансов и паролей. Новые миграции только добавляют таблицы/поля
+и расширяют варианты ролей. Данные PostgreSQL/media/caddy не удаляются.
+
+Telegram @savefoods_bot настроен в .env; секреты в Git отсутствуют. Зарегистрирован
+HTTPS webhook /api/v1/telegram/webhook/ с secret_token. Проверены getMe/getWebhookInfo,
+ответ 403 без секрета и 200 с секретом; pending updates на момент настройки — 0.
+Для фактических уведомлений пользователь связывает свой аккаунт через кнопку и Start.
+Без привязки журнал работает; новый токен сам по себе не даёт боту право писать пользователю.
+
+Локально прошли 21 Django-тест и 6 браузерных тестов. Публично прошли 3 Roadmap-сценария
+(B2B/POS/ESG/бейджи/Telegram, настройки и приёмка фермера, PWA/offline), а также старый MVP
+с реальным Gemini Vision, фото, картой, начислением баллов и декодированием QR.
+Повторный live MVP: source=gemini, 460→570 баллов до обмена на купон, ошибок JS/Mixed Content — 0.
+Документация POS в Swagger имеет отдельную схему X-POS-API-Key и тег POS & Mobile Integration.
