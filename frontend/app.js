@@ -6,16 +6,17 @@ import { api, all, hasSession, setTokens } from './api.js';
 import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, logo, nav, header } from './ui.js';
 
 const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
-const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор' };
+const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
 const steps = Object.keys(labels);
 const state = {
+  achievements: { badges: [] }, leaders: [], telegram: { notifications: [] }, telegramModal: false, business: {}, analytics: {}, farmer: {}, incoming: [], posKey: '',
   me: null, stats: {}, requests: [], mine: [], rewards: [], coupons: [], points: [], team: [], org: null,
   demo: false, filter: 'all', query: '', selected: null, food: null, analysis: null, coupon: null,
   file: null, photoUrl: '', busy: false, error: '', message: '', authMode: 'login', email: '',
   form: { title: '', description: '', weight_kg: '1', portions: '', expiry_info: '', storage_conditions: '',
     address: '', pickup_time_window: '', latitude: '42.874600', longitude: '74.569800' },
 };
-let maps = [], version = 0, poll;
+let maps = [], version = 0, poll, loadedHash = null;
 const route = () => (location.hash.slice(1) || 'home').split('/');
 const go = (name, id = '') => {
   if (id && ['inspection', 'delivery'].includes(name)) state.food = null;
@@ -30,6 +31,7 @@ const balance = () => `<div class="card balance"><span>Ваш баланс</span
 const empty = message => `<div class="card empty"><p>${esc(message)}</p></div>`;
 
 function navbar(active) {
+  if (['business', 'farmer'].includes(state.me?.role)) return `<nav class="tabbar">${button(state.me.role === 'business' ? 'B2B-кабинет' : 'Кабинет фермера', state.me.role, 'ghost', 'wheat')}${button('Карта', 'map', 'ghost', 'map')}${button('Профиль', 'profile', 'ghost', 'user')}</nav>`;
   if (state.me?.role === 'manager') return `<nav class="tabbar">${button('Команда', 'manager', 'ghost', 'users')}${button('Профиль', 'profile', 'ghost', 'user')}</nav>`;
   if (state.me?.role === 'admin') return `<nav class="tabbar">${button('Администрирование', 'admin', 'ghost', 'shield-check')}${button('Профиль', 'profile', 'ghost', 'user')}</nav>`;
   return nav(active, state.me?.role || 'donor');
@@ -145,7 +147,7 @@ function delivery() {
 
 function tracker(volunteer = false) {
   const items = state.mine.filter(r => !volunteer || r.volunteer === state.me?.id);
-  return header(volunteer ? 'Мои доставки' : 'Мои заявки', 'Статусы обновляются автоматически') + `<div class="scroll">${!volunteer ? balance() : ''}<div class="request-list">${items.map(r => requestCard(r, true)).join('') || empty('Заявок пока нет.')}</div></div>${navbar(volunteer ? 'delivery' : 'tracker')}`;
+  return header(volunteer ? 'Мои доставки' : 'Мои заявки', 'Статусы обновляются автоматически') + `<div class="scroll">${!volunteer ? balance() : ''}${achievements()}${telegramButton()}<div class="request-list">${items.map(r => requestCard(r, true)).join('') || empty('Заявок пока нет.')}</div></div>${navbar(volunteer ? 'delivery' : 'tracker')}`;
 }
 
 function rewards() {
@@ -168,10 +170,54 @@ function inviteModal() {
 }
 
 function profile() {
-  return header('Мой профиль', roles[state.me.role]) + `<div class="scroll content narrow"><div class="card"><h2>${esc(state.me.full_name)}</h2><p>${esc(state.me.email)}</p><p>${esc(state.me.organization_name || '')}</p>${state.me.is_verified ? badge('Верифицирован', '', 'shield-check') : ''}</div>${balance()}${button('Сменить аккаунт', 'logout', 'secondary', 'log-out')}</div>${navbar('profile')}`;
+  return header('Мой профиль', roles[state.me.role]) + `<div class="scroll content narrow"><div class="card"><h2>${esc(state.me.full_name)}</h2><p>${esc(state.me.email)}</p><p>${esc(state.me.organization_name || '')}</p>${state.me.is_verified ? badge('Верифицирован', '', 'shield-check') : ''}</div>${balance()}${achievements()}${telegramButton()}${['business', 'farmer'].includes(state.me.role) ? button('Открыть кабинет', state.me.role, 'secondary') : ''}${button('Сменить аккаунт', 'logout', 'secondary', 'log-out')}</div>${navbar('profile')}`;
+}
+
+function achievements() {
+  return `<section class="card"><h3>Мои достижения (Бейджи)</h3><div class="achievement-grid">${state.achievements.badges.map(b => `<div class="achievement ${b.earned ? 'earned' : 'locked'}"><span class="achievement-icon">${esc(b.icon)}</span><strong>${esc(b.name)}</strong><p class="caption">${esc(b.description)}</p><progress max="100" value="${b.progress}" aria-label="${esc(b.name)}"></progress><small>${b.earned ? 'Получен ✓' : `${b.current} / ${b.target}`}</small></div>`).join('')}</div></section>
+    <section class="card"><h3>Топ спасателей еды Бишкека</h3><p class="caption muted">Личный вклад отправителей и волонтёров, кг съедобной еды после забора.</p><ol class="leaderboard">${state.leaders.map(l => `<li><span>${esc(l.name)}</span><strong>${l.saved_kg} кг</strong></li>`).join('')}</ol></section>`;
+}
+
+const telegramButton = () => button(state.telegram.connected ? 'Telegram подключён · Настройки' : 'Подключить Telegram-уведомления', 'telegram', 'secondary', 'mail');
+function telegramModal() {
+  const t = state.telegram;
+  return `<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="Telegram-уведомления"><div class="modal-panel"><h2>Telegram-уведомления</h2><p>${t.connected ? 'Чат подключён ✓' : 'Откройте бота и нажмите Start. Ссылка одноразовая, действует 15 минут.'}</p>
+    ${t.url ? `<a class="button" href="${esc(t.url)}" target="_blank" rel="noopener">Открыть Telegram ↗</a>` : !t.bot_configured ? note('Бот пока не настроен. Уведомления сохраняются в журнале ниже.') : ''}
+    ${!t.connected ? button('Создать новую ссылку', 'telegram-new', 'secondary') : button('Отключить Telegram', 'telegram-unlink', 'danger')}
+    ${button('Проверить подключение', 'telegram-refresh', 'ghost')}<h3>Журнал уведомлений</h3><div class="notification-list">${t.notifications.map(n => `<div class="card"><p>${esc(n.text)}</p><small>${esc(n.status)} · ${new Date(n.created_at).toLocaleString('ru')}</small></div>`).join('') || '<p>Уведомлений пока нет.</p>'}</div>${button('Закрыть', 'close-telegram', 'ghost')}</div></div>`;
+}
+
+const kinds = [['hot_meals', 'Горячие блюда'], ['bakery', 'Выпечка'], ['salads', 'Салаты'], ['ingredients', 'Ингредиенты'], ['recycling', 'На переработку']];
+const fractions = { cattle_feed: 'Корм КРС', poultry_feed: 'Корм птице', compost: 'Компост', biogas: 'Биогаз' };
+const input = (label, name, value = '', type = 'text', attrs = '') => `<label class="field"><span>${esc(label)}</span><input class="input" name="${name}" value="${esc(value)}" type="${type}" ${attrs} required></label>`;
+function business() {
+  const b = state.business, a = state.analytics;
+  const payload = { reference: 'shift-2026-001', items: [{ name: 'Свежая выпечка', weight_kg: 12, expiry_info: 'Приготовлено сегодня', storage_conditions: 'В закрытой таре' }] };
+  const curl = `curl -X POST '${location.origin}/api/v1/pos/sync-leftovers/' -H 'Content-Type: application/json' -H 'X-POS-API-Key: ${state.posKey || '<POS_API_KEY>'}' -d '${JSON.stringify(payload)}'`;
+  return header('B2B-кабинет (Рестораны и Тойканы)', esc(b.name || '')) + `<div class="scroll content narrow">
+    <section class="card"><h3>ESG-аналитика</h3><div class="metrics"><div><strong>${a.saved_kg || 0} кг</strong><p>спасено еды</p></div><div><strong>${a.co2_kg || 0} кг</strong><p>CO₂ предотвращено</p></div><div><strong>${a.recycled_kg || 0} кг</strong><p>на переработку</p></div></div><p class="caption muted">${esc(a.co2_factor || '')}</p>${button('ESG-сертификат · Печать / PDF', 'certificate', 'secondary')}</section>
+    <section class="card"><h3>Массовая отгрузка партий</h3><form id="batch-form" class="column">${input('Название партии', 'title')}${input('Описание и состав партии', 'description')}${input('Вес партии, кг (10–100)', 'weight_kg', '20', 'number', 'min="10" max="100" step="0.01"')}<label class="field"><span>Тип партии</span><select class="input" name="food_kind">${kinds.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>${input('Приготовлено / годен до', 'expiry_info')}${input('Хранение партии', 'storage_conditions')}<button class="button">Опубликовать партию</button></form></section>
+    <section class="card"><h3>Регулярное расписание списаний</h3><form id="business-form" class="column">${input('Название заведения', 'name', b.name)}${input('Адрес заведения', 'address', b.address)}<div class="form-grid">${input('Широта заведения', 'latitude', b.latitude, 'number', 'step="0.000001" min="42" max="44"')}${input('Долгота заведения', 'longitude', b.longitude, 'number', 'step="0.000001" min="73" max="76"')}</div>${input('Окно забора ежедневно (Бишкек)', 'pickup_time', b.pickup_time?.slice(0, 5) || '22:30', 'time')}<label><input type="checkbox" name="schedule_enabled" ${b.schedule_enabled ? 'checked' : ''}> Включить ежедневное напоминание</label><p class="caption muted">В назначенное время откроется окно забора и появится уведомление. Публикуйте фактические остатки через форму или POS.</p><button class="button">Сохранить расписание</button></form></section>
+    <section class="card"><h3>Интеграция с кассой (POS API)</h3><p>iiko / R-Keeper / Poster → SaveFood POS API v1</p><p class="code" data-testid="pos-key">${esc(state.posKey || b.pos_key_hint || 'Ключ не создан')}</p><p class="caption muted">Полный ключ показывается только при генерации. Новый ключ сразу отзывает предыдущий.</p>${button('Сгенерировать POS API Key', 'pos-generate', 'secondary')}${button('Отозвать ключ', 'pos-revoke', 'danger', '', b.pos_key_hint ? '' : 'disabled')}<pre class="code curl-example">${esc(curl)}</pre>${button('Симулировать выгрузку с кассы (iiko / Poster)', 'pos-simulate', '', 'upload', state.posKey ? '' : 'disabled')}<p class="caption muted">Для симуляции сначала сгенерируйте ключ. Повтор одного reference не создаёт дублей.</p></section>
+    ${telegramButton()}${achievements()}<h3>История и активные отгрузки</h3>${state.mine.map(r => requestCard(r)).join('')}</div>${navbar('business')}`;
+}
+
+function farmer() {
+  const f = state.farmer;
+  return header('Кабинет фермера', esc(f.name || '')) + `<div class="scroll content narrow"><section class="card"><h3>Моя точка приёма</h3><p>${esc(f.address || '')}</p><p>Сегодня принято: <strong>${f.received_today_kg || 0} кг</strong> · Доступно: ${f.remaining_kg || 0} кг</p><form id="farmer-form" class="column">${input('Лимит приёма на сегодня, кг', 'daily_limit_kg', f.daily_limit_kg ?? 100, 'number', 'min="0" max="10000" step="0.01"')}<label><input name="is_active" type="checkbox" ${f.is_active ? 'checked' : ''}> Точка открыта</label><fieldset><legend>Принимаемые фракции</legend>${Object.entries(fractions).map(([k, v]) => `<label class="fraction"><input name="fractions" type="checkbox" value="${k}" ${f.fractions?.includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</fieldset><button class="button">Сохранить точку</button></form></section>
+    <h3>Входящие партии · На переработку</h3><div id="farmer-map" class="map-canvas" aria-label="Карта партий на переработку"></div>${state.incoming.map(r => `<div class="card" data-farmer-request="${r.id}"><h3>${esc(r.title || 'Партия #' + r.id)} · ${r.weight_kg} кг</h3><p>${esc(r.address)} · ${labels[r.status]}</p><p>${esc(r.description)}</p>${r.status === 'PICKED_UP' ? `<label class="field"><span>Фракция приёмки</span><select class="input" id="fraction-${r.id}">${(f.fractions || []).map(k => `<option value="${k}">${fractions[k]}</option>`).join('')}</select></label>${button('Подтвердить приёмку партии', 'receive:' + r.id)}` : ''}</div>`).join('') || empty('Подходящих партий пока нет.')}${telegramButton()}${achievements()}</div>${navbar('farmer')}`;
+}
+
+function certificate() {
+  const a = state.analytics;
+  return header('ESG-сертификат партнёра SaveFood', '', 'business') + `<div class="scroll content narrow"><section class="esg-certificate"><span class="eyebrow">SaveFood · Бишкек</span><h1>Сертификат<br>эко-вклада</h1><p>Партнёр SaveFood</p><h2>${esc(a.name || '')}</h2><div class="certificate-total">${a.saved_kg || 0}<small> кг еды спасено</small></div><p>Предотвращено ориентировочно <strong>${a.co2_kg || 0} кг CO₂</strong></p><p>Передано на переработку ${a.recycled_kg || 0} кг · Отгрузок ${a.shipments || 0}</p><p>Спасибо за вклад в устойчивый Бишкек!</p><hr><small>${esc(a.certificate_id || '')} · ${esc(a.issued_on || '')}<br>${esc(a.co2_factor || '')}<br>Учебный стенд. Сертификат платформы, не независимый ESG-аудит.</small></section>${button('Печать / Сохранить PDF', 'print-certificate')}</div>`;
 }
 
 function render() {
+  if (loadedHash !== location.hash) {
+    document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="loading"><p class="loading-screen" role="status">${esc(state.error || 'Загружаем данные…')}</p></article></div>`;
+    return;
+  }
   maps.forEach(m => m.remove()); maps = [];
   const [name, id] = route();
   let content;
@@ -187,9 +233,12 @@ function render() {
   else if (name === 'rewards' || name === 'qr') content = rewards();
   else if (name === 'manager' || name === 'invite') content = manager();
   else if (name === 'profile') content = profile();
+  else if (name === 'business') content = business();
+  else if (name === 'farmer') content = farmer();
+  else if (name === 'certificate') content = certificate();
   else if (name === 'admin') content = header('Администрирование') + `<div class="scroll content narrow"><p>Организации, заявки, точки приёма и награды доступны в Django Admin.</p><a class="inline-link" href="/admin/" target="_blank" rel="noopener">Открыть админку ↗</a>${note('Для Django Admin нужен отдельный staff-аккаунт с паролем. Demo-вход выдаёт JWT для API.')}${button('Профиль', 'profile', 'secondary')}</div>${navbar('admin')}`;
   else content = home();
-  document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="${esc(name)}" aria-busy="${state.busy}">${state.error ? `<div class="app-message error" role="alert">${esc(state.error)}</div>` : state.message ? `<div class="app-message" role="status">${esc(state.message)}</div>` : ''}${content}${name === 'invite' ? inviteModal() : ''}${state.coupon ? qrModal() : ''}</article></div>`;
+  document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="${esc(name)}" aria-busy="${state.busy}">${state.error ? `<div class="app-message error" role="alert">${esc(state.error)}</div>` : state.message ? `<div class="app-message" role="status">${esc(state.message)}</div>` : ''}${content}${name === 'invite' ? inviteModal() : ''}${state.coupon ? qrModal() : ''}${state.telegramModal ? telegramModal() : ''}</article></div>`;
   if (state.busy) document.querySelectorAll('button').forEach(b => { b.disabled = true; });
   document.querySelector('#live').textContent = state.error || state.message || document.querySelector('h2,h1')?.textContent || '';
   mountMaps();
@@ -205,6 +254,10 @@ function makeMap(id, center = [42.8746, 74.5698], zoom = 13) {
 }
 
 function mountMaps() {
+  if (document.querySelector('#farmer-map')) {
+    const map = makeMap('farmer-map');
+    state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: '#B45309', fillOpacity: 0.8 }).addTo(map).bindTooltip(f.title || 'Партия'));
+  }
   if (document.querySelector('#pick-map')) {
     const center = [Number(state.form.latitude), Number(state.form.longitude)];
     const map = makeMap('pick-map', center);
@@ -246,8 +299,11 @@ async function load() {
     const data = {};
     data.me = hasSession() ? await api('users/me/') : null;
     if (current !== version) return;
-    const required = { create: ['donor'], verdict: ['donor'], analyzing: ['donor'], tracker: ['donor'], rewards: ['donor'], qr: ['donor'], inspection: ['volunteer'], delivery: ['volunteer'], manager: ['manager'], invite: ['manager'], admin: ['admin'], profile: Object.keys(roles) };
+    const required = { create: ['donor'], verdict: ['donor'], analyzing: ['donor'], tracker: ['donor'], rewards: ['donor'], qr: ['donor'], inspection: ['volunteer'], delivery: ['volunteer'], manager: ['manager'], invite: ['manager'], admin: ['admin'], business: ['business'], certificate: ['business'], farmer: ['farmer'], profile: Object.keys(roles) };
     if (required[name] && !required[name].includes(data.me?.role)) { state.me = data.me; state.message = 'Войдите под подходящей ролью.'; go('auth'); return; }
+    if (['profile', 'tracker', 'delivery', 'business', 'farmer'].includes(name) && data.me) [data.achievements, data.leaders, data.telegram] = await Promise.all([api('achievements/'), api('leaderboard/'), api('telegram/link/')]);
+    if (['business', 'certificate'].includes(name)) [data.business, data.analytics, data.mine] = await Promise.all([api('business/profile/'), api('business/analytics/'), all('requests/my/')]);
+    if (name === 'farmer') [data.farmer, data.incoming] = await Promise.all([api('farmer/profile/'), api('farmer/incoming/')]);
     if (name === 'auth') data.demo = (await api('auth/demo/', { auth: false })).enabled;
     if (name === 'home') data.stats = await api('stats/summary/');
     if (['map', 'list'].includes(name)) [data.requests, data.points] = await Promise.all([all('requests/'), all('dropoff-points/')]);
@@ -257,6 +313,7 @@ async function load() {
     if (['manager', 'invite'].includes(name)) [data.team, data.org] = await Promise.all([all('manager/volunteers/'), api('manager/volunteers/my-organization/')]);
     if (current !== version) return;
     Object.assign(state, data);
+    loadedHash = location.hash;
     render();
     if (['tracker', 'delivery', 'home'].includes(name) && !state.busy) poll = setTimeout(refreshLive, 7000);
   } catch (error) {
@@ -272,7 +329,7 @@ async function refreshLive() {
   try {
     if (name === 'home') state.stats = await api('stats/summary/');
     else if (name === 'tracker' || name === 'delivery' && !id) {
-      [state.mine, state.me] = await Promise.all([all('requests/my/'), api('users/me/')]);
+      [state.mine, state.me, state.achievements, state.leaders] = await Promise.all([all('requests/my/'), api('users/me/'), api('achievements/'), api('leaderboard/')]);
     } else return;
     render();
   } catch (error) { showError(error); }
@@ -299,6 +356,24 @@ function selectPhoto(file) {
 async function action(value) {
   const [name, id] = value.split(':');
   state.error = '';
+  if (name === 'print-certificate') { window.print(); return; }
+  if (name === 'close-telegram') { state.telegramModal = false; render(); return; }
+  if (['telegram', 'telegram-new', 'telegram-refresh', 'telegram-unlink', 'pos-generate', 'pos-revoke', 'pos-simulate', 'receive'].includes(name)) {
+    await work(async () => {
+      if (name.startsWith('telegram')) {
+        if (name === 'telegram-unlink') await api('telegram/link/', { method: 'DELETE' });
+        state.telegram = await api('telegram/link/', { method: name === 'telegram-new' || name === 'telegram' && !state.telegram.connected ? 'POST' : 'GET' });
+        state.telegramModal = true;
+      }
+      if (name === 'pos-generate') { const r = await api('business/pos-key/', { method: 'POST' }); state.posKey = r.key; state.business.pos_key_hint = r.hint; }
+      if (name === 'pos-revoke') { await api('business/pos-key/', { method: 'DELETE' }); state.posKey = ''; state.business.pos_key_hint = ''; }
+      if (name === 'pos-simulate') {
+        const result = await api('pos/sync-leftovers/', { method: 'POST', auth: false, headers: { 'X-POS-API-Key': state.posKey }, body: { reference: 'demo-shift-' + crypto.randomUUID(), items: [{ name: 'POS: свежая выпечка', weight_kg: 12, expiry_info: 'Приготовлено сегодня, проверить при заборе', storage_conditions: 'Закрытая тара' }, { name: 'POS: овощные очистки', weight_kg: 10, expiry_info: 'Сегодня', storage_conditions: 'Отдельный контейнер для компоста' }] } });
+        await load(); state.message = 'POS: созданы реальные заявки #' + result.request_ids.join(', ') + '. Они доступны на карте.';
+      }
+      if (name === 'receive') { const fraction = document.querySelector('#fraction-' + id).value; await api('farmer/' + id + '/receive/', { method: 'POST', body: { fraction } }); await load(); state.message = 'Приёмка подтверждена. Партия доставлена.'; }
+    }); return;
+  }
   if (name === 'auth-mode') { state.authMode = id; state.error = ''; render(); return; }
   if (name === 'filter') { state.filter = id; render(); return; }
   if (name === 'close-qr') { state.coupon = null; render(); return; }
@@ -306,8 +381,8 @@ async function action(value) {
   if (name === 'coupon') { state.coupon = state.coupons.find(c => c.id === Number(id)); render(); return; }
   if (!['demo', 'logout', 'demo-photo', 'publish', 'accept', 'pickup', 'finish', 'redeem', 'revoke', 'activate', 'edit', 'cancel'].includes(name)) { go(name); return; }
   await work(async () => {
-    if (name === 'demo') { setTokens(await api('auth/demo/', { method: 'POST', body: { role: id }, auth: false })); state.me = await api('users/me/'); go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin' }[state.me.role]); }
-    if (name === 'logout') { setTokens(); state.me = null; go('auth'); }
+    if (name === 'demo') { state.posKey = ''; state.telegramModal = false; setTokens(await api('auth/demo/', { method: 'POST', body: { role: id }, auth: false })); state.me = await api('users/me/'); go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]); }
+    if (name === 'logout') { state.posKey = ''; state.telegramModal = false; setTokens(); state.me = null; go('auth'); }
     if (name === 'demo-photo') { const response = await fetch('/assets/plov.jpg'); if (!response.ok) throw new Error('Фото недоступно.'); selectPhoto(new File([await response.blob()], 'demo-food.jpg', { type: 'image/jpeg' })); }
     if (name === 'publish') {
       if (!state.file || !state.analysis) throw new Error('Сначала загрузите фото и выполните анализ.');
@@ -347,7 +422,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target));
+  const formData = new FormData(e.target);
+  const data = Object.fromEntries(formData);
+  if (e.target.id === 'batch-form') { work(async () => { await api('business/batches/', { method: 'POST', body: data }); await load(); state.message = 'Партия опубликована на карте.'; }); return; }
+  if (e.target.id === 'business-form') { data.schedule_enabled = formData.has('schedule_enabled'); work(async () => { state.business = await api('business/profile/', { method: 'PATCH', body: data }); state.message = 'Расписание сохранено.'; }); return; }
+  if (e.target.id === 'farmer-form') { data.is_active = formData.has('is_active'); data.fractions = formData.getAll('fractions'); work(async () => { state.farmer = await api('farmer/profile/', { method: 'PATCH', body: data }); state.message = 'Настройки точки сохранены.'; }); return; }
   if (e.target.id === 'search-form') { state.query = data.query.trim(); render(); return; }
   if (e.target.id === 'food-form') {
     work(async () => {
@@ -364,13 +443,13 @@ document.addEventListener('submit', e => {
     state.email = data.email;
     if (state.authMode === 'register') { await api('auth/register/', { method: 'POST', body: data, auth: false }); state.authMode = 'verify'; state.message = 'Введите код из письма. В локальном demo он выводится в лог Celery.'; render(); }
     else if (state.authMode === 'verify') { await api('auth/verify-email/', { method: 'POST', body: data, auth: false }); state.authMode = 'login'; state.message = 'Email подтверждён. Войдите с паролем.'; render(); }
-    else { setTokens(await api('auth/login/', { method: 'POST', body: data, auth: false })); state.me = await api('users/me/'); go({ donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin' }[state.me.role]); }
+    else { setTokens(await api('auth/login/', { method: 'POST', body: data, auth: false })); state.me = await api('users/me/'); go({ donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]); }
   });
   if (e.target.id === 'invite-form') work(async () => { await api('manager/volunteers/', { method: 'POST', body: data }); state.message = 'Волонтёр добавлен в организацию.'; go('manager'); });
 });
 document.addEventListener('keydown', e => {
   const modal = document.querySelector('[role="dialog"]'); if (!modal) return;
-  if (e.key === 'Escape') { state.coupon = null; if (route()[0] === 'invite') go('manager'); else render(); }
+  if (e.key === 'Escape') { state.coupon = null; state.telegramModal = false; if (route()[0] === 'invite') go('manager'); else render(); }
   if (e.key === 'Tab') {
     const fields = [...modal.querySelectorAll('button:not(:disabled),input,a[href],select')], first = fields[0], last = fields.at(-1);
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -381,3 +460,5 @@ window.addEventListener('hashchange', load);
 Promise.all(ICON_NAMES.map(async name => {
   const r = await fetch(`/assets/icons/${name}.svg`); if (!r.ok) throw new Error('Не удалось загрузить иконки.'); ICONS[name] = await r.text();
 })).then(load).catch(showError);
+
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));

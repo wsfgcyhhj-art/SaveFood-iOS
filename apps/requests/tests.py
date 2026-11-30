@@ -138,7 +138,7 @@ class RequestPermissionsTests(APITestCase):
         call_command('seed_demo', stdout=io.StringIO())
         self.assertEqual(counts, (User.objects.count(), FoodRequest.objects.count(), DropoffPoint.objects.count(), Reward.objects.count()))
         donor.refresh_from_db(); self.assertEqual(donor.points_balance, 123)
-        for role in ['donor', 'volunteer', 'manager', 'admin']:
+        for role in ['donor', 'volunteer', 'manager', 'admin', 'business', 'farmer']:
             r = self.client.post('/api/v1/auth/demo/', {'role': role})
             self.assertEqual(r.status_code, 200, r.data)
             self.assertIn('access', r.data); self.assertIn('refresh', r.data)

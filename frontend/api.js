@@ -13,8 +13,8 @@ export function setTokens(tokens = {}) {
 
 export const hasSession = () => Boolean(access);
 
-export async function api(path, { method = 'GET', body, auth = true } = {}, retry = true) {
-  const headers = {};
+export async function api(path, { method = 'GET', body, auth = true, headers: extraHeaders = {} } = {}, retry = true) {
+  const headers = { ...extraHeaders };
   if (auth && access) headers.Authorization = `Bearer ${access}`;
   const multipart = body instanceof FormData;
   if (body && !multipart) headers['Content-Type'] = 'application/json';

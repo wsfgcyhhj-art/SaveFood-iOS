@@ -27,9 +27,10 @@ class Command(BaseCommand):
         )
         users = {}
         for role, name in [('donor', 'Демо Отправитель'), ('volunteer', 'Демо Волонтёр'),
-                           ('manager', 'Демо Менеджер'), ('admin', 'Демо Администратор')]:
+                           ('manager', 'Демо Менеджер'), ('admin', 'Демо Администратор'),
+                           ('business', 'Тойкана / Ресторан «Ала-Тоо»'), ('farmer', 'Эко-ферма «Чуй-Агро»')]:
             user, created = User.objects.get_or_create(
-                email=f'{role}@demo.savefood.test',
+                email=f"{'b2b' if role == 'business' else role}@demo.savefood.test",
                 defaults={'full_name': name, 'role': role, 'is_email_verified': True,
                           'is_verified': role != 'donor', 'is_staff': role == 'admin',
                           'is_superuser': role == 'admin',
@@ -39,7 +40,10 @@ class Command(BaseCommand):
             if user.role != role:
                 raise CommandError(f'Demo-email занят аккаунтом другой роли: {role}.')
             if created:
-                user.set_unusable_password()
+                if role in ('business', 'farmer'):
+                    user.set_password('FIdWA9NE8B9QSowAm8fY')
+                else:
+                    user.set_unusable_password()
                 user.save(update_fields=['password'])
             users[role] = user
         if not org.manager_id:
@@ -87,4 +91,34 @@ class Command(BaseCommand):
             if created and photo.exists() and category == 'EDIBLE':
                 with photo.open('rb') as image:
                     food.photo.save('demo-food.jpg', File(image))
-        self.stdout.write(self.style.SUCCESS('Demo-данные готовы: 4 роли, 1 организация, 5 точек, 3 заявки, 6 наград.'))
+        from apps.impact.models import BusinessProfile, FarmerProfile
+        from apps.impact.services import seed_badges, award_badges, new_pos_key
+        from django.utils import timezone
+        seed_badges()
+        business, business_created = BusinessProfile.objects.get_or_create(user=users['business'], defaults={
+            'name': 'Тойкана / Ресторан «Ала-Тоо»', 'address': 'Бишкек, проспект Чуй (демо)',
+            'latitude': '42.876200', 'longitude': '74.590300',
+        })
+        if business_created:
+            new_pos_key(business)
+        point, _ = DropoffPoint.objects.get_or_create(name='Эко-ферма «Чуй-Агро» (демо)', defaults={
+            'type': 'RECYCLING', 'address': 'Чуйская область, Аламудун (демо)',
+            'latitude': '42.910150', 'longitude': '74.636700', 'working_hours': '08:00–23:00',
+        })
+        FarmerProfile.objects.get_or_create(user=users['farmer'], defaults={
+            'point': point, 'daily_limit_kg': 100, 'fractions': ['cattle_feed', 'poultry_feed', 'compost'],
+        })
+        FoodRequest.objects.get_or_create(donor=users['business'], title='Демо B2B: банкет завершён', defaults={
+            'description': 'Учебная история отгрузки', 'weight_kg': 20, 'status': 'DELIVERED',
+            'volunteer': users['volunteer'], 'latitude': business.latitude, 'longitude': business.longitude,
+            'address': business.address, 'final_category': 'EDIBLE', 'ai_category': 'EDIBLE',
+            'picked_up_at': timezone.now(), 'delivered_at': timezone.now(), 'points_awarded': True,
+        })
+        FoodRequest.objects.get_or_create(donor=users['business'], title='Демо B2B: овощные очистки', defaults={
+            'description': 'Овощные очистки на компост', 'weight_kg': 15,
+            'latitude': business.latitude, 'longitude': business.longitude, 'address': business.address,
+            'final_category': 'RECYCLING', 'ai_category': 'RECYCLING', 'points_reward': 50,
+        })
+        for user in users.values():
+            award_badges(user)
+        self.stdout.write(self.style.SUCCESS('Demo-данные готовы: 6 ролей, бейджи, B2B/POS, ферма и 6 наград.'))
