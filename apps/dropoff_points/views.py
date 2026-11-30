@@ -8,7 +8,7 @@ from .filters import DropoffPointFilter
 
 
 class DropoffPointViewSet(viewsets.ModelViewSet):
-    queryset = DropoffPoint.objects.all()
+    queryset = DropoffPoint.objects.select_related('farmer_profile').all()
     serializer_class = DropoffPointSerializer
     filterset_class = DropoffPointFilter
     search_fields = ['name', 'address']

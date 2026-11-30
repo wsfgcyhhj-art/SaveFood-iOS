@@ -8,9 +8,7 @@ import { api, all, hasSession, setTokens } from './api.js';
 import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, nav, header } from './ui.js';
 
 if (location.pathname === '/login' && !location.hash) history.replaceState(null, '', '/#auth');
-if (location.pathname === '/auth/google/callback' && location.hash.startsWith('#access=')) {
-  const tokens=new URLSearchParams(location.hash.slice(1));setTokens({access:tokens.get('access'),refresh:tokens.get('refresh')});history.replaceState(null,'','/#profile');
-}
+if (location.pathname === '/auth/google/callback') history.replaceState(null, '', '/#auth');
 
 const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
 const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
@@ -125,14 +123,14 @@ function mapScreen() {
     <p class="test-banner">Demo-точки обозначают районы Бишкека и пригорода. Приём еды реальными организациями не подтверждён.</p></div>${navbar('map')}`;
 }
 
-function nearest(food) {
+function nearest(food, excludeFarmer = false) {
   const rad = n => Number(n) * Math.PI / 180;
   const distance = p => {
     const dLat = rad(p.latitude - food.latitude), dLng = rad(p.longitude - food.longitude);
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(food.latitude)) * Math.cos(rad(p.latitude)) * Math.sin(dLng / 2) ** 2;
     return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   };
-  return state.points.filter(p => p.is_active && p.type === food.final_category).map(p => ({ ...p, distance: distance(p) })).sort((a, b) => a.distance - b.distance);
+  return state.points.filter(p => p.is_active && p.type === food.final_category && (!excludeFarmer || !p.is_farmer_point)).map(p => ({ ...p, distance: distance(p) })).sort((a, b) => a.distance - b.distance);
 }
 
 function inspection() {
@@ -148,7 +146,7 @@ function inspection() {
 function delivery() {
   const f = state.food;
   if (!f) return header('Загружаем доставку…') + empty('Получаем актуальные данные заявки.');
-  const points = nearest(f);
+  const points = nearest(f, true);
   return header('Доставка', 'Заявка #' + f.id, 'delivery') + `<div class="scroll content narrow">${image(f)}<h2>${esc(f.title)}</h2>${category(f)}
     <p>Еда забрана. Отправителю начислено ${f.points_reward} баллов.</p><div id="delivery-map" class="map-canvas" aria-label="Точки доставки"></div>
     ${points.length ? `<label class="field"><span>Профильная точка приёма</span><select id="dropoff-point" class="input">${points.map(p => `<option value="${p.id}">${esc(p.name)} · ${p.distance.toFixed(1)} км</option>`).join('')}</select></label><p class="caption muted">Ближайшая по прямой: ${esc(points[0].address)}. Подтвердите возможность приёма заранее.</p>
@@ -173,7 +171,7 @@ function qrModal() {
 
 function manager() {
   return header('Моя организация', state.org ? esc(state.org.name) : 'Команда') + `<div class="scroll"><div class="card"><h2>${esc(state.org?.name || '')}</h2><p>Волонтёров: ${state.team.length}</p></div>${button('Добавить волонтёра', 'invite', '', 'plus')}
-    <div class="request-list">${state.team.map(v => `<div class="card volunteer"><h3>${esc(v.full_name)}</h3><p>${esc(v.email)} · ${esc(v.phone)}</p><div class="row wrap">${badge(v.is_active && v.is_verified ? 'Верифицирован' : 'Доступ отозван', v.is_active ? '' : 'red', 'shield-check')}<span>${v.delivered_count} доставок</span></div>${button(v.is_active ? 'Отозвать доступ' : 'Вернуть доступ', (v.is_active ? 'revoke:' : 'activate:') + v.id, v.is_active ? 'danger' : 'secondary')}</div>`).join('') || empty('Добавьте первого волонтёра.')}</div></div>${navbar('manager')}`;
+    <div class="request-list">${state.team.map(v => `<div class="card volunteer"><h3>${esc(v.full_name)}</h3><p>${[v.email, v.phone].filter(Boolean).map(esc).join(' · ')}</p><div class="row wrap">${badge(v.is_active && v.is_verified ? 'Верифицирован' : 'Доступ отозван', v.is_active ? '' : 'red', 'shield-check')}<span>${v.delivered_count} доставок</span></div>${button(v.is_active ? 'Отозвать доступ' : 'Вернуть доступ', (v.is_active ? 'revoke:' : 'activate:') + v.id, v.is_active ? 'danger' : 'secondary')}</div>`).join('') || empty('Добавьте первого волонтёра.')}</div></div>${navbar('manager')}`;
 }
 
 function inviteModal() {
@@ -309,8 +307,9 @@ function mountMaps() {
   if (document.querySelector('#delivery-map') && state.food) {
     const f = state.food, map = makeMap('delivery-map', [Number(f.latitude), Number(f.longitude)]);
     L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: '#16A34A' }).addTo(map).bindTooltip('Место забора');
-    const target=nearest(f).find(p=>p.id===f.selectedPoint)||nearest(f)[0];if(target){L.polyline([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{padding:[30,30],animate:false});}
-    nearest(f).forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(esc(p.name)));
+    const deliverable = nearest(f, true);
+    const target=deliverable.find(p=>p.id===f.selectedPoint)||deliverable[0];if(target){L.polyline([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{padding:[30,30],animate:false});}
+    deliverable.forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(esc(p.name)));
   }
 }
 
@@ -366,11 +365,11 @@ async function refreshLive() {
 
 function showError(error) { state.error = error.message || 'Не удалось выполнить запрос.'; state.busy = false; render(); }
 
-async function work(fn) {
+async function work(fn, silent = false) {
   if (state.busy) return;
   state.busy = true; state.error = ''; state.message = '';
   document.querySelectorAll('button').forEach(b => { b.disabled = true; });
-  try { await fn(); if (!state.message && !state.error) state.message='Готово. Данные обновлены.'; }
+  try { await fn(); if (!silent && !state.message && !state.error) state.message='Готово. Данные обновлены.'; }
   catch (error) { showError(error); }
   finally { state.busy = false; render(); clearTimeout(toastTimer); if(state.message)toastTimer=setTimeout(()=>{state.message='';document.querySelector('.app-message:not(.error)')?.remove();},5000); }
 }
@@ -435,7 +434,7 @@ async function action(value) {
       go('create');
     }
     if (name === 'cancel') { await api(`requests/${id}/`, { method: 'DELETE' }); state.message = 'Заявка отменена.'; await load(); }
-  });
+  }, ['demo', 'logout', 'redeem', 'accept', 'pickup'].includes(name));
 }
 
 document.addEventListener('click', e => {
@@ -457,7 +456,7 @@ document.addEventListener('change', async e => {
     state.food.selectedPoint=Number(e.target.value);
     const p = state.points.find(p => p.id === Number(e.target.value)), f = state.food;
     document.querySelector('#two-gis').href=twoGis(f,p);
-    const target=nearest(f).find(point=>point.id===p.id);document.querySelector('#route-estimate').textContent=`~${target.distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(target.distance*4))} мин при 15 км/ч. Не дорожный прогноз.`;
+    const target=nearest(f, true).find(point=>point.id===p.id);document.querySelector('#route-estimate').textContent=`~${target.distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(target.distance*4))} мин при 15 км/ч. Не дорожный прогноз.`;
     maps.forEach(m=>{m.stop();m.remove();});maps=[];mountMaps();
     document.querySelector('#directions').href = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${f.latitude}%2C${f.longitude}%3B${p.latitude}%2C${p.longitude}`;
   }
