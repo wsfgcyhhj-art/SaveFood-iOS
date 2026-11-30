@@ -1,7 +1,9 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import QRCode from 'qrcode';
+import { compressPhoto, celebrate, twoGis, pin, skeleton, impact } from './polish.js';
 import './app.css';
+import './polish.css';
 import { api, all, hasSession, setTokens } from './api.js';
 import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, nav, header } from './ui.js';
 
@@ -10,13 +12,14 @@ const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', 
 const steps = Object.keys(labels);
 const state = {
   achievements: { badges: [] }, leaders: [], telegram: { notifications: [] }, telegramModal: false, business: {}, analytics: {}, farmer: {}, incoming: [], posKey: '',
+  weeklyKg: 5, recent: [], copied: false,
   me: null, stats: {}, requests: [], mine: [], rewards: [], coupons: [], points: [], team: [], org: null,
   demo: false, filter: 'all', query: '', selected: null, food: null, analysis: null, coupon: null,
   file: null, photoUrl: '', busy: false, error: '', message: '', authMode: 'login', email: '',
   form: { title: '', description: '', weight_kg: '1', portions: '', expiry_info: '', storage_conditions: '',
     address: '', pickup_time_window: '', latitude: '42.874600', longitude: '74.569800' },
 };
-let maps = [], version = 0, poll, loadedHash = null;
+let maps = [], version = 0, poll, toastTimer, loadedHash = null, lastRenderedHash = null;
 const route = () => (location.hash.slice(1) || 'home').split('/');
 const go = (name, id = '') => {
   if (id && ['inspection', 'delivery'].includes(name)) state.food = null;
@@ -44,8 +47,10 @@ function home() {
     <div class="hero-visual"><div class="column hero-caption"><strong>Хорошая еда<br>нужна кому-то</strong>${badge('Каждая порция важна', '', 'heart')}</div><img src="/assets/plov.jpg" alt="Домашний плов"></div>
     ${button('Отдать еду', 'create', '', 'plus')}${button('Карта заявок', 'map', 'secondary', 'map')}
     <div class="card"><h3>Живой импакт платформы</h3><div class="metrics"><div class="metric"><strong>${s.saved_edible_weight_kg || 0} кг</strong><p>еды спасено</p></div><div class="metric"><strong>${s.recycled_weight_kg || 0} кг</strong><p>на переработку</p></div><div class="metric"><strong>${s.total_requests || 0}</strong><p>заявок</p></div></div></div>
-    ${note('Оценка ИИ предварительная. Волонтёр осматривает еду перед забором.')}</div>${navbar('home')}`;
+    <section class="card impact-calculator"><span class="eyebrow">Ваш маленький шаг — большой эффект</span><h3>Сколько кг еды в неделю спасает ваш дом или заведение?</h3><label><strong id="weekly-value">${state.weeklyKg} кг</strong><input id="impact-slider" type="range" min="2" max="100" value="${state.weeklyKg}" aria-label="Килограммы в неделю"></label><div id="impact-result">${impactResult()}</div><small>Оценка за 52 недели: порция 400 г, CO₂ ×2.5, баллы ~10/кг. Фактическую награду определяет сервер.</small></section><section><h3>Бишкек спасает еду прямо сейчас</h3><div class="rescue-feed">${state.recent.map(r=>`<div class="card"><strong>${esc(r.title || 'Партия еды')} · ${r.weight_kg} кг</strong><p>${esc(r.address)}</p><small>${Math.max(0,Math.floor((Date.now()-new Date(r.updated_at))/60000))} мин назад · ${labels[r.status]}</small></div>`).join('') || empty('Здесь появятся первые спасённые партии.')}</div></section>${note('Оценка ИИ предварительная. Волонтёр осматривает еду перед забором.')}</div>${navbar('home')}`;
 }
+
+function impactResult() { const v=impact(state.weeklyKg); return `<div class="metrics"><div><strong>${v.portions}</strong><p>порций в год</p></div><div><strong>${v.co2} кг</strong><p>CO₂ в год</p></div><div><strong>~${v.points}</strong><p>баллов в год</p></div></div>`; }
 
 function auth() {
   const mode = state.authMode;
@@ -63,7 +68,7 @@ function create() {
   return header('Отдать еду', 'Фото, описание и место забора') + `<form id="food-form" class="scroll content narrow">
     ${state.photoUrl ? `<img class="food-photo" src="${esc(state.photoUrl)}" alt="Выбранное фото еды">` : ''}
     <label class="upload">${icon('camera', 'large')}<strong>Загрузить фото еды</strong><span class="caption">JPG, PNG или WebP · до 10 МБ</span><input id="food-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Фото еды"></label>
-    ${button('Использовать фото для демо', 'demo-photo', 'ghost', 'camera')}
+    ${button('Использовать фото для демо', 'demo-photo', 'ghost', 'camera')}<div class="presets">${[['plov','Свежий плов и самса'],['bread','Выпечка из пекарни'],['scraps','Овощные очистки для фермы']].map(([k,t])=>`<button type="button" class="preset" data-action="preset:${k}"><img src="/assets/${k==='plov'?'plov':k}.jpg" alt=""><span>${t}</span></button>`).join('')}</div><small>Фото образцов: ProjectManhattan (CC0); Nick Saltmarsh (<a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>), Wikimedia Commons, уменьшены для веба.</small>
     ${textField('Название еды', 'title')}${textField('Описание и состав', 'description')}
     <div class="form-grid">${textField('Вес, кг', 'weight_kg', 'number')}${textField('Количество порций', 'portions', 'number', false)}</div>
     ${textField('Дата приготовления / срок годности', 'expiry_info')}${textField('Условия хранения', 'storage_conditions')}
@@ -77,7 +82,7 @@ function verdict() {
   const a = state.analysis;
   if (!a) return empty('Сначала загрузите фото и выполните анализ.') + button('Создать заявку', 'create');
   return header('Проверьте результат', 'Предварительная оценка', 'create') + `<div class="scroll content narrow"><img class="food-photo" src="${esc(state.photoUrl)}" alt="Фото еды">
-    <div class="card">${category({ final_category: a.ai_category })}<h3>${esc(a.food_type)}</h3><p>${esc(a.ai_comment)}</p><p class="caption muted">${a.source === 'gemini' ? 'Gemini Vision: фото и описание' : 'Локальный fallback: анализ описания'}</p></div>
+    <div class="card">${category({ final_category: a.ai_category })}<h3>${esc(a.food_type)}</h3><div class="verdict-metrics"><strong>${a.ai_category==='EDIBLE'?'~'+(Number(state.form.weight_kg)*2.5).toFixed(1)+' кг CO₂':'Эффект переработки не рассчитан'}</strong><small>Ориентировочный эффект для съедобной еды. Не оценка безопасности.</small></div><p class="caption muted">Уверенность: API не передаёт численную оценку. Нужен осмотр волонтёра.</p><p>${esc(a.ai_comment)}</p><p class="caption muted">${a.source === 'gemini' ? 'Gemini Vision: фото и описание' : 'Локальный fallback: анализ описания'}</p></div>
     <div class="reward-strip">${icon('gift', 'large')}<strong>+${a.points_reward} баллов</strong><span>после забора</span></div>
     <div class="card"><h3>${esc(state.form.title)}</h3><p>${esc(state.form.address)}</p><p>${esc(state.form.pickup_time_window)}</p></div>
     ${note('Окончательная категория и баллы определяются сервером. Волонтёр проверяет состояние еды.')}</div>
@@ -99,17 +104,18 @@ function requestCard(r, tracker = false) {
   return `<div class="card request" data-request-id="${r.id}">${image(r)}<h3>${esc(r.title || 'Заявка #' + r.id)} · ${r.weight_kg} кг</h3>
     <div class="row wrap">${category(r)}${badge(labels[r.status], 'neutral', 'clock')}</div>${statusLine(r)}
     <p>${esc(r.description)}</p><p class="caption muted">${esc(r.address)} · ${esc(r.pickup_time_window)}</p><p class="caption">${r.points_awarded ? 'Начислено' : 'За забор'}: ${r.points_reward} баллов</p>
-    ${isVolunteer && r.status === 'CREATED' ? button('Взять заявку', 'accept:' + r.id, '', 'arrow-right') : ''}
+    ${isVolunteer && r.status === 'CREATED' ? button('Показать маршрут','route:'+r.id,'secondary') : ''}${isVolunteer && r.status === 'CREATED' ? button('Взять заявку', 'accept:' + r.id, '', 'arrow-right') : ''}
     ${isVolunteer && mine && ['ACCEPTED', 'PICKED_UP'].includes(r.status) ? button(r.status === 'ACCEPTED' ? 'Осмотр и забор' : 'Продолжить доставку', (r.status === 'ACCEPTED' ? 'inspection:' : 'delivery:') + r.id, '', 'route') : ''}
     ${tracker && r.donor === state.me?.id && r.status === 'CREATED' ? `<div class="row">${button('Редактировать', 'edit:' + r.id, 'secondary')}${button('Отменить заявку', 'cancel:' + r.id, 'danger')}</div>` : ''}</div>`;
 }
 
 function mapScreen() {
+  const chosen=state.requests.find(r=>r.id===state.selected), target=chosen&&nearest(chosen)[0];
   const requests = visibleRequests();
   return header('Заявки рядом', 'Бишкек · интерактивная карта') + `<div class="scroll">${filters()}
     <form id="search-form" class="row"><input class="input" name="query" aria-label="Поиск по адресу" placeholder="Название или адрес" value="${esc(state.query)}"><button class="icon-button" aria-label="Найти">${icon('search')}</button></form>
     <div id="requests-map" class="map-canvas" aria-label="Карта заявок Бишкека"></div>
-    <div class="request-list">${requests.map(r => requestCard(r)).join('') || (state.filter !== 'points' ? empty('Подходящих активных заявок нет.') : '')}
+    <div class="route-summary">${target?`<div class="card"><strong>~${target.distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(target.distance*4))} мин при 15 км/ч</strong><p>${esc(target.name)} · уточните приём заранее</p><a class="inline-link" href="${twoGis(chosen,target)}" target="_blank" rel="noopener">Открыть маршрут в 2GIS ↗</a></div>`:''}</div><div class="request-list">${requests.map(r => requestCard(r)).join('') || (state.filter !== 'points' ? empty('Подходящих активных заявок нет.') : '')}
     ${state.filter === 'points' ? state.points.map(p => `<div class="card"><h3>${esc(p.name)}</h3>${category({ final_category: p.type })}<p>${esc(p.address)}</p></div>`).join('') : ''}</div>
     <p class="test-banner">Demo-точки обозначают районы Бишкека и пригорода. Приём еды реальными организациями не подтверждён.</p></div>${navbar('map')}`;
 }
@@ -141,7 +147,7 @@ function delivery() {
   return header('Доставка', 'Заявка #' + f.id, 'delivery') + `<div class="scroll content narrow">${image(f)}<h2>${esc(f.title)}</h2>${category(f)}
     <p>Еда забрана. Отправителю начислено ${f.points_reward} баллов.</p><div id="delivery-map" class="map-canvas" aria-label="Точки доставки"></div>
     ${points.length ? `<label class="field"><span>Профильная точка приёма</span><select id="dropoff-point" class="input">${points.map(p => `<option value="${p.id}">${esc(p.name)} · ${p.distance.toFixed(1)} км</option>`).join('')}</select></label><p class="caption muted">Ближайшая по прямой: ${esc(points[0].address)}. Подтвердите возможность приёма заранее.</p>
-    <a id="directions" class="inline-link" href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${f.latitude}%2C${f.longitude}%3B${points[0].latitude}%2C${points[0].longitude}" target="_blank" rel="noopener">Открыть маршрут в OpenStreetMap ↗</a>` : empty('Нет профильных точек приёма. Обратитесь к администратору.')}</div>
+    <p id="route-estimate">~${points[0].distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(points[0].distance/15*60))} мин при 15 км/ч. Не дорожный прогноз.</p><a id="two-gis" class="inline-link" href="${twoGis(f,points[0])}" target="_blank" rel="noopener">Открыть маршрут в 2GIS ↗</a><a id="directions" class="inline-link" href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${f.latitude}%2C${f.longitude}%3B${points[0].latitude}%2C${points[0].longitude}" target="_blank" rel="noopener">Открыть маршрут в OpenStreetMap ↗</a>` : empty('Нет профильных точек приёма. Обратитесь к администратору.')}</div>
     <footer class="screen-footer">${button('Завершить доставку', 'finish:' + f.id, '', 'check-check', points.length ? '' : 'disabled')}</footer>`;
 }
 
@@ -151,13 +157,13 @@ function tracker(volunteer = false) {
 }
 
 function rewards() {
-  return header('Магазин бонусов', 'Награды за ваш вклад') + `<div class="scroll">${balance()}<div class="catalog">${state.rewards.map(r => `<div class="card reward-card" data-reward-id="${r.id}"><span class="eyebrow">${esc(r.sponsor_name)}</span><h3>${esc(r.title)}</h3><p>${esc(r.description)}</p>${badge(r.points_cost + ' баллов', '', 'gift')}${button('Обменять', 'redeem:' + r.id, '', '', Number(state.me?.points_balance) < r.points_cost || r.stock_quantity === 0 ? 'disabled' : '')}</div>`).join('')}</div>
+  return header('Магазин бонусов', 'Награды за ваш вклад') + `<div class="scroll">${balance()}<div class="catalog">${state.rewards.map(r => `<div class="card reward-card" data-reward-id="${r.id}"><span class="partner-strip partner-${r.sponsor_name === 'Sierra Coffee' ? 'coffee' : r.sponsor_name === 'Технодом' ? 'tech' : 'eco'}">${esc(r.sponsor_name)}</span><h3>${esc(r.title)}</h3><p>${esc(r.description)}</p>${badge(r.points_cost + ' баллов', '', 'gift')}<small>${Number(state.me?.points_balance)>=r.points_cost?'Доступно для обмена':'Не хватает '+(r.points_cost-Number(state.me?.points_balance || 0))+' баллов'}</small><progress max="${r.points_cost}" value="${Math.min(r.points_cost,Number(state.me?.points_balance || 0))}" aria-label="Прогресс обмена"></progress>${button('Обменять', 'redeem:' + r.id, '', '', Number(state.me?.points_balance) < r.points_cost || r.stock_quantity === 0 ? 'disabled' : '')}</div>`).join('')}</div>
     <h3>Мои купоны</h3>${state.coupons.map(c => `<div class="card"><h3>${esc(c.reward_detail.title)}</h3><p class="code">${esc(c.qr_code_token)}</p>${button('Показать QR', 'coupon:' + c.id, 'secondary')}</div>`).join('') || empty('Купленные купоны появятся здесь.')}</div>${navbar('rewards')}`;
 }
 
 function qrModal() {
   const c = state.coupon;
-  return `<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="QR-код награды"><div class="modal-panel"><button class="close" data-action="close-qr" aria-label="Закрыть">${icon('x')}</button>${BrandLogo()}<h2>Купон получен</h2><p>${esc(c.reward_detail.title)}</p><div class="qr-box"><canvas id="coupon-qr" aria-label="QR-код купона"></canvas></div><p class="code" data-testid="coupon-token">${esc(c.qr_code_token)}</p><p class="modal-note">Списано ${c.points_spent} баллов. Demo-купон не действует на реальной кассе.</p>${button('Готово', 'close-qr')}</div></div>`;
+  return `<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="QR-код награды"><div class="modal-panel"><button class="close" data-action="close-qr" aria-label="Закрыть">${icon('x')}</button>${BrandLogo()}<span class="wallet-status">${c.is_used?'Использован':'Активен'}</span><span class="partner-strip">${esc(c.reward_detail.sponsor_name)}</span><h2>Купон получен</h2><p>${esc(c.reward_detail.title)}</p><div class="qr-box"><canvas id="coupon-qr" aria-label="QR-код купона"></canvas></div><p class="code" data-testid="coupon-token">${esc(c.qr_code_token)}</p><p class="modal-note">Списано ${c.points_spent} баллов. Demo-купон не действует на реальной кассе.</p>${button(state.copied?'Скопировано!':'Скопировать код','copy-code','secondary')}${button('Готово', 'close-qr')}</div></div>`;
 }
 
 function manager() {
@@ -205,7 +211,7 @@ function business() {
 function farmer() {
   const f = state.farmer;
   return header('Кабинет фермера', esc(f.name || '')) + `<div class="scroll content narrow"><section class="card"><h3>Моя точка приёма</h3><p>${esc(f.address || '')}</p><p>Сегодня принято: <strong>${f.received_today_kg || 0} кг</strong> · Доступно: ${f.remaining_kg || 0} кг</p><form id="farmer-form" class="column">${input('Лимит приёма на сегодня, кг', 'daily_limit_kg', f.daily_limit_kg ?? 100, 'number', 'min="0" max="10000" step="0.01"')}<label><input name="is_active" type="checkbox" ${f.is_active ? 'checked' : ''}> Точка открыта</label><fieldset><legend>Принимаемые фракции</legend>${Object.entries(fractions).map(([k, v]) => `<label class="fraction"><input name="fractions" type="checkbox" value="${k}" ${f.fractions?.includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</fieldset><button class="button">Сохранить точку</button></form></section>
-    <h3>Входящие партии · На переработку</h3><div id="farmer-map" class="map-canvas" aria-label="Карта партий на переработку"></div>${state.incoming.map(r => `<div class="card" data-farmer-request="${r.id}"><h3>${esc(r.title || 'Партия #' + r.id)} · ${r.weight_kg} кг</h3><p>${esc(r.address)} · ${labels[r.status]}</p><p>${esc(r.description)}</p>${r.status === 'PICKED_UP' ? `<label class="field"><span>Фракция приёмки</span><select class="input" id="fraction-${r.id}">${(f.fractions || []).map(k => `<option value="${k}">${fractions[k]}</option>`).join('')}</select></label>${button('Подтвердить приёмку партии', 'receive:' + r.id)}` : ''}</div>`).join('') || empty('Подходящих партий пока нет.')}${telegramButton()}${achievements()}</div>${navbar('farmer')}`;
+    <h3>Входящие партии · На переработку</h3><p class="caption muted">Пунктир — прямая до вашей точки, не дорожный маршрут.</p><div id="farmer-map" class="map-canvas" aria-label="Карта партий на переработку"></div>${state.incoming.map(r => `<div class="card" data-farmer-request="${r.id}"><h3>${esc(r.title || 'Партия #' + r.id)} · ${r.weight_kg} кг</h3><p>${esc(r.address)} · ${labels[r.status]}</p><p>${esc(r.description)}</p>${r.status === 'PICKED_UP' ? `<label class="field"><span>Фракция приёмки</span><select class="input" id="fraction-${r.id}">${(f.fractions || []).map(k => `<option value="${k}">${fractions[k]}</option>`).join('')}</select></label>${button('Подтвердить приёмку партии', 'receive:' + r.id)}` : ''}</div>`).join('') || empty('Подходящих партий пока нет.')}${telegramButton()}${achievements()}</div>${navbar('farmer')}`;
 }
 
 function certificate() {
@@ -214,18 +220,19 @@ function certificate() {
 }
 
 function render() {
+  const previousScroll=lastRenderedHash===location.hash ? document.querySelector('.screen>.scroll')?.scrollTop || 0 : 0;
   if (loadedHash !== location.hash) {
-    document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="loading"><p class="loading-screen" role="status">${esc(state.error || 'Загружаем данные…')}</p></article></div>`;
+    document.querySelector('#app').innerHTML = state.error ? `<div role="alert">${esc(state.error)}</div>` : skeleton();
     return;
   }
-  maps.forEach(m => m.remove()); maps = [];
+  maps.forEach(m => { m.stop(); m.remove(); }); maps = [];
   const [name, id] = route();
   let content;
   if (name === 'home') content = home();
   else if (name === 'auth') content = auth();
   else if (name === 'create') content = create();
   else if (name === 'verdict') content = verdict();
-  else if (name === 'analyzing') content = header('Проверяем еду') + `<div class="scroll center">${icon('loader-circle', 'spinner')}<h2>Анализируем фото и описание…</h2><p>Ответ может занять несколько секунд.</p></div>`;
+  else if (name === 'analyzing') content = header('Проверяем еду') + `<div class="scroll center"><div class="vision-scanner"><img src="${esc(state.photoUrl)}" alt="Анализируемое фото"><span class="scan-line"></span></div>${icon('loader-circle', 'spinner')}<h2>Анализируем фото и описание…</h2><p>Gemini Vision анализирует свежесть, состав и упаковку…</p></div>`;
   else if (name === 'map' || name === 'list') content = mapScreen();
   else if (name === 'inspection') content = inspection();
   else if (name === 'delivery') content = id ? delivery() : tracker(true);
@@ -242,13 +249,14 @@ function render() {
   if (state.busy) document.querySelectorAll('button').forEach(b => { b.disabled = true; });
   document.querySelector('#live').textContent = state.error || state.message || document.querySelector('h2,h1')?.textContent || '';
   mountMaps();
+  const scroller=document.querySelector('.screen>.scroll');if(scroller)scroller.scrollTop=previousScroll;lastRenderedHash=location.hash;
   if (state.coupon) QRCode.toCanvas(document.querySelector('#coupon-qr'), state.coupon.qr_code_token, { width: 200, margin: 2 }).catch(showError);
   const dialog = document.querySelector('[role="dialog"]');
   dialog?.querySelector('button,input')?.focus();
 }
 
 function makeMap(id, center = [42.8746, 74.5698], zoom = 13) {
-  const map = L.map(id).setView(center, zoom);
+  const map = L.map(id, { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView(center, zoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   maps.push(map); return map;
 }
@@ -256,7 +264,9 @@ function makeMap(id, center = [42.8746, 74.5698], zoom = 13) {
 function mountMaps() {
   if (document.querySelector('#farmer-map')) {
     const map = makeMap('farmer-map');
-    state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: '#B45309', fillOpacity: 0.8 }).addTo(map).bindTooltip(f.title || 'Партия'));
+    const point=state.points.find(p=>p.id===state.farmer.point_id), food=state.incoming.find(f=>f.status!=='DELIVERED');
+    if(point&&food){pin(L,[Number(point.latitude),Number(point.longitude)],'POINT').addTo(map);L.polyline([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);}
+    state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => pin(L,[Number(f.latitude), Number(f.longitude)],'RECYCLING').addTo(map).bindTooltip(f.title || 'Партия'));
   }
   if (document.querySelector('#pick-map')) {
     const center = [Number(state.form.latitude), Number(state.form.longitude)];
@@ -275,17 +285,21 @@ function mountMaps() {
     foods.forEach(f => {
       const content = document.createElement('div');
       content.innerHTML = `<strong>${esc(f.title || 'Заявка #' + f.id)}</strong><p>${esc(f.address)}</p>`;
+      content.innerHTML += button('Показать маршрут','route:' + f.id,'secondary');
       if (state.me?.role === 'volunteer') content.innerHTML += button('Взять заявку', 'accept:' + f.id, 'compact');
-      L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: f.final_category === 'RECYCLING' ? '#B45309' : '#15803D', fillOpacity: 0.8, radius: 10 }).addTo(map).bindPopup(content);
+      pin(L,[Number(f.latitude), Number(f.longitude)],f.final_category, Date.now()-new Date(f.created_at)<15*60000).addTo(map).bindPopup(content);
     });
+    const selected=foods.find(f=>f.id===state.selected), destination=selected&&nearest(selected)[0];
+    if(destination)L.polyline([[Number(selected.latitude),Number(selected.longitude)],[Number(destination.latitude),Number(destination.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);
     state.points.filter(p => state.filter === 'all' || state.filter === 'points' || p.type === state.filter).forEach(p => {
       const content = document.createElement('div'); content.textContent = `${p.name}: ${p.address}`;
-      L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7', fillOpacity: 0.6, radius: 7 }).addTo(map).bindPopup(content);
+      pin(L,[Number(p.latitude), Number(p.longitude)],'POINT').addTo(map).bindPopup(content);
     });
   }
   if (document.querySelector('#delivery-map') && state.food) {
     const f = state.food, map = makeMap('delivery-map', [Number(f.latitude), Number(f.longitude)]);
     L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: '#16A34A' }).addTo(map).bindTooltip('Место забора');
+    const target=nearest(f).find(p=>p.id===f.selectedPoint)||nearest(f)[0];if(target){L.polyline([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{padding:[30,30],animate:false});}
     nearest(f).forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(p.name));
   }
 }
@@ -303,15 +317,16 @@ async function load() {
     if (required[name] && !required[name].includes(data.me?.role)) { state.me = data.me; state.message = 'Войдите под подходящей ролью.'; go('auth'); return; }
     if (['profile', 'tracker', 'delivery', 'business', 'farmer'].includes(name) && data.me) [data.achievements, data.leaders, data.telegram] = await Promise.all([api('achievements/'), api('leaderboard/'), api('telegram/link/')]);
     if (['business', 'certificate'].includes(name)) [data.business, data.analytics, data.mine] = await Promise.all([api('business/profile/'), api('business/analytics/'), all('requests/my/')]);
-    if (name === 'farmer') [data.farmer, data.incoming] = await Promise.all([api('farmer/profile/'), api('farmer/incoming/')]);
+    if (name === 'farmer') [data.farmer, data.incoming,data.points] = await Promise.all([api('farmer/profile/'), api('farmer/incoming/'),all('dropoff-points/')]);
     if (name === 'auth') data.demo = (await api('auth/demo/', { auth: false })).enabled;
-    if (name === 'home') data.stats = await api('stats/summary/');
+    if (name === 'home') [data.stats,data.recent] = await Promise.all([api('stats/summary/'),api('requests/?ordering=-created_at').then(p=>(p.results || p).slice(0,4))]);
     if (['map', 'list'].includes(name)) [data.requests, data.points] = await Promise.all([all('requests/'), all('dropoff-points/')]);
     if (name === 'tracker' || name === 'delivery' && !id) data.mine = await all('requests/my/');
     if (['inspection', 'delivery'].includes(name) && id) [data.food, data.points] = await Promise.all([api(`requests/${id}/`), all('dropoff-points/')]);
     if (['rewards', 'qr'].includes(name)) [data.rewards, data.coupons] = await Promise.all([all('rewards/'), api('rewards/my/')]);
     if (['manager', 'invite'].includes(name)) [data.team, data.org] = await Promise.all([all('manager/volunteers/'), api('manager/volunteers/my-organization/')]);
     if (current !== version) return;
+    if(data.achievements){if(state.badgeOwner===data.me?.id && data.achievements.badges.some(b=>b.earned&&!state.achievements.badges.find(old=>old.id===b.id)?.earned))celebrate();state.badgeOwner=data.me?.id;}
     Object.assign(state, data);
     loadedHash = location.hash;
     render();
@@ -325,12 +340,15 @@ async function load() {
 }
 
 async function refreshLive() {
+  const earnedBefore=state.achievements.badges.filter(b=>b.earned).map(b=>b.id);
   const [name, id] = route();
+  if(name==='home'&&document.activeElement?.id==='impact-slider'){poll=setTimeout(refreshLive,7000);return;}
   try {
-    if (name === 'home') state.stats = await api('stats/summary/');
+    if (name === 'home') [state.stats,state.recent] = await Promise.all([api('stats/summary/'),api('requests/?ordering=-created_at').then(p=>(p.results || p).slice(0,4))]);
     else if (name === 'tracker' || name === 'delivery' && !id) {
       [state.mine, state.me, state.achievements, state.leaders] = await Promise.all([all('requests/my/'), api('users/me/'), api('achievements/'), api('leaderboard/')]);
     } else return;
+    if(state.achievements.badges.some(b=>b.earned&&!earnedBefore.includes(b.id)))celebrate();
     render();
   } catch (error) { showError(error); }
   poll = setTimeout(refreshLive, 7000);
@@ -342,20 +360,24 @@ async function work(fn) {
   if (state.busy) return;
   state.busy = true; state.error = ''; state.message = '';
   document.querySelectorAll('button').forEach(b => { b.disabled = true; });
-  try { await fn(); }
+  try { await fn(); if (!state.message && !state.error) state.message='Готово. Данные обновлены.'; }
   catch (error) { showError(error); }
-  finally { state.busy = false; render(); }
+  finally { state.busy = false; render(); clearTimeout(toastTimer); if(state.message)toastTimer=setTimeout(()=>{state.message='';document.querySelector('.app-message:not(.error)')?.remove();},5000); }
 }
 
-function selectPhoto(file) {
+async function selectPhoto(file) {
   if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw new Error('Нужен JPG, PNG или WebP до 10 МБ.');
+  file = await compressPhoto(file);
   if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
-  state.file = file; state.photoUrl = URL.createObjectURL(file); state.analysis = null; render();
+  state.file = file; state.photoUrl = URL.createObjectURL(file); state.analysis = null;
 }
 
 async function action(value) {
   const [name, id] = value.split(':');
   state.error = '';
+  if (name === 'copy-code') { await work(async()=>{await navigator.clipboard.writeText(state.coupon.qr_code_token);state.copied=true;state.message='Код скопирован.';}); return; }
+  if (name === 'preset') { await work(async()=>{const presets={plov:['Свежий плов и самса','Свежий плов, приготовлен сегодня'],bread:['Выпечка из пекарни','Свежий хлеб и выпечка'],scraps:['Овощные очистки для фермы','Овощные очистки, только для компоста и корма']}; const item=presets[id];if(!item)throw Error('Неизвестный образец');const r=await fetch('/assets/'+id+'.jpg');if(!r.ok)throw Error('Фото недоступно');await selectPhoto(new File([await r.blob()],id+'.jpg',{type:'image/jpeg'}));Object.assign(state.form,{title:item[0],description:item[1],weight_kg:'3',expiry_info:'Сегодня; осмотр при заборе',storage_conditions:'Требует подтверждения отправителем',address:'Бишкек, проспект Чуй (демо)',pickup_time_window:'По договорённости'});state.message='Демо-образец выбран. Проверьте адрес и условия перед публикацией.';});document.querySelector('#food-form')?.requestSubmit();return;}
+  if(name==='route'){state.selected=Number(id);render();return;}
   if (name === 'print-certificate') { window.print(); return; }
   if (name === 'close-telegram') { state.telegramModal = false; render(); return; }
   if (['telegram', 'telegram-new', 'telegram-refresh', 'telegram-unlink', 'pos-generate', 'pos-revoke', 'pos-simulate', 'receive'].includes(name)) {
@@ -383,7 +405,7 @@ async function action(value) {
   await work(async () => {
     if (name === 'demo') { state.posKey = ''; state.telegramModal = false; setTokens(await api('auth/demo/', { method: 'POST', body: { role: id }, auth: false })); state.me = await api('users/me/'); go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]); }
     if (name === 'logout') { state.posKey = ''; state.telegramModal = false; setTokens(); state.me = null; go('auth'); }
-    if (name === 'demo-photo') { const response = await fetch('/assets/plov.jpg'); if (!response.ok) throw new Error('Фото недоступно.'); selectPhoto(new File([await response.blob()], 'demo-food.jpg', { type: 'image/jpeg' })); }
+    if (name === 'demo-photo') { const response = await fetch('/assets/plov.jpg'); if (!response.ok) throw new Error('Фото недоступно.'); await selectPhoto(new File([await response.blob()], 'demo-food.jpg', { type: 'image/jpeg' })); }
     if (name === 'publish') {
       if (!state.file || !state.analysis) throw new Error('Сначала загрузите фото и выполните анализ.');
       const body = new FormData(); for (const [k, v] of Object.entries(state.form)) if (v !== '') body.set(k, v);
@@ -394,12 +416,12 @@ async function action(value) {
     if (name === 'accept') { await api(`requests/${id}/accept/`, { method: 'PATCH' }); go('inspection', id); }
     if (name === 'pickup') { const final_category = document.querySelector('#final-category').value; await api(`requests/${id}/pickup/`, { method: 'PATCH', body: { final_category } }); go('delivery', id); }
     if (name === 'finish') { const dropoff_point_id = Number(document.querySelector('#dropoff-point').value); await api(`requests/${id}/deliver/`, { method: 'PATCH', body: { dropoff_point_id } }); state.message = 'Доставка завершена. Спасибо за помощь!'; go('delivery'); }
-    if (name === 'redeem') { state.coupon = await api(`rewards/${id}/redeem/`, { method: 'POST' }); state.me = await api('users/me/'); state.coupons = await api('rewards/my/'); render(); }
+    if (name === 'redeem') { state.copied=false; state.coupon = await api(`rewards/${id}/redeem/`, { method: 'POST' }); state.me = await api('users/me/'); state.coupons = await api('rewards/my/'); celebrate(); render(); }
     if (['revoke', 'activate'].includes(name)) { await api(`manager/volunteers/${id}/${name}/`, { method: 'PATCH' }); await load(); }
     if (name === 'edit') {
       const f = await api(`requests/${id}/`); for (const key of Object.keys(state.form)) state.form[key] = f[key] ?? '';
       state.editId = f.id; state.analysis = null;
-      if (f.photo) { const r = await fetch(f.photo); selectPhoto(new File([await r.blob()], 'food.jpg', { type: r.headers.get('Content-Type') || 'image/jpeg' })); }
+      if (f.photo) { const r = await fetch(f.photo); await selectPhoto(new File([await r.blob()], 'food.jpg', { type: r.headers.get('Content-Type') || 'image/jpeg' })); }
       go('create');
     }
     if (name === 'cancel') { await api(`requests/${id}/`, { method: 'DELETE' }); state.message = 'Заявка отменена.'; await load(); }
@@ -411,12 +433,22 @@ document.addEventListener('click', e => {
   if (control && !control.disabled) { e.preventDefault(); action(control.dataset.action); }
 });
 document.addEventListener('input', e => {
+  if(e.target.id==='impact-slider'){state.weeklyKg=Number(e.target.value);document.querySelector('#weekly-value').textContent=state.weeklyKg+' кг';document.querySelector('#impact-result').innerHTML=impactResult();}
   if (e.target.closest('#food-form') && e.target.name in state.form) { state.form[e.target.name] = e.target.value; state.analysis = null; }
 });
-document.addEventListener('change', e => {
-  if (e.target.id === 'food-photo') { try { selectPhoto(e.target.files[0]); } catch (error) { showError(error); } }
+document.addEventListener('change', async e => {
+  if (e.target.id === 'food-photo') {
+    if(state.busy)return;state.busy=true;e.target.disabled=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{await selectPhoto(e.target.files[0]);const form=document.querySelector('#food-form');if(form){let preview=form.querySelector('[alt="Выбранное фото еды"]');if(!preview){preview=document.createElement('img');preview.className='food-photo';preview.alt='Выбранное фото еды';form.prepend(preview);}preview.src=state.photoUrl;}}
+    catch(error){showError(error);}
+    finally{state.busy=false;e.target.disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  }
   if (e.target.id === 'dropoff-point' && state.food) {
+    state.food.selectedPoint=Number(e.target.value);
     const p = state.points.find(p => p.id === Number(e.target.value)), f = state.food;
+    document.querySelector('#two-gis').href=twoGis(f,p);
+    const target=nearest(f).find(point=>point.id===p.id);document.querySelector('#route-estimate').textContent=`~${target.distance.toFixed(1)} км по прямой · ~${Math.max(1,Math.ceil(target.distance*4))} мин при 15 км/ч. Не дорожный прогноз.`;
+    maps.forEach(m=>{m.stop();m.remove();});maps=[];mountMaps();
     document.querySelector('#directions').href = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${f.latitude}%2C${f.longitude}%3B${p.latitude}%2C${p.longitude}`;
   }
 });
