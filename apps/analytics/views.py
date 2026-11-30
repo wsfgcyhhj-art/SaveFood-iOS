@@ -15,6 +15,7 @@ User = get_user_model()
 
 
 class StatsViewSet(viewsets.GenericViewSet):
+    queryset = FoodRequest.objects.none()
     permission_classes = [AllowAny]
     serializer_class = StatsSummarySerializer
 

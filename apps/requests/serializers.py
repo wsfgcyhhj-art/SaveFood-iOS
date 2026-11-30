@@ -8,6 +8,17 @@ from .models import FoodRequest, FoodRequestPhoto, SuitabilityCategory
 from .ai_service import analyze_food_with_gemini, calculate_points_reward
 
 
+class RequestUserInfoSerializer(UserShortInfoSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated or (user.pk != instance.pk and user.role != 'admin' and not user.is_superuser):
+            for field in ['email', 'phone', 'points_balance']:
+                data.pop(field, None)
+        return data
+
+
 class FoodRequestPhotoSerializer(serializers.ModelSerializer):
     class Meta:
         model = FoodRequestPhoto
@@ -33,8 +44,8 @@ class FoodRequestSerializer(serializers.ModelSerializer):
     latitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90)
     longitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180)
     photos = FoodRequestPhotoSerializer(many=True, read_only=True)
-    donor_detail = UserShortInfoSerializer(source='donor', read_only=True)
-    volunteer_detail = UserShortInfoSerializer(source='volunteer', read_only=True)
+    donor_detail = RequestUserInfoSerializer(source='donor', read_only=True)
+    volunteer_detail = RequestUserInfoSerializer(source='volunteer', read_only=True)
     dropoff_point_detail = DropoffPointSerializer(source='dropoff_point', read_only=True)
     lat = serializers.DecimalField(source='latitude', max_digits=9, decimal_places=6, read_only=True)
     lng = serializers.DecimalField(source='longitude', max_digits=9, decimal_places=6, read_only=True)

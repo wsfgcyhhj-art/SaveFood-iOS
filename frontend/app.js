@@ -7,6 +7,11 @@ import './polish.css';
 import { api, all, hasSession, setTokens } from './api.js';
 import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, nav, header } from './ui.js';
 
+if (location.pathname === '/login' && !location.hash) history.replaceState(null, '', '/#auth');
+if (location.pathname === '/auth/google/callback' && location.hash.startsWith('#access=')) {
+  const tokens=new URLSearchParams(location.hash.slice(1));setTokens({access:tokens.get('access'),refresh:tokens.get('refresh')});history.replaceState(null,'','/#profile');
+}
+
 const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
 const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
 const steps = Object.keys(labels);

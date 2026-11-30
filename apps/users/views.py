@@ -1,3 +1,4 @@
+import secrets
 import random
 from urllib.parse import urlencode
 
@@ -11,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.decorators import action
 from rest_framework.views import APIView
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.tokens import RefreshToken
 from drf_spectacular.utils import extend_schema
@@ -29,6 +31,7 @@ from .serializers import (
     ResetPasswordSerializer,
     UserShortInfoSerializer,
     DemoLoginSerializer,
+    EmptySerializer,
 )
 from .permissions import IsAdmin
 
@@ -37,7 +40,9 @@ User = get_user_model()
 
 class AuthViewSet(viewsets.GenericViewSet):
     permission_classes = [AllowAny]
-    serializer_class = serializers.Serializer
+    serializer_class = EmptySerializer
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
 
     def get_serializer_class(self):
         if self.action == 'demo':
@@ -60,8 +65,9 @@ class AuthViewSet(viewsets.GenericViewSet):
         s.is_valid(raise_exception=True)
         user = s.save()
 
-        otp_code = str(random.randint(100000, 999999))
+        otp_code = str(secrets.randbelow(900000) + 100000)
         cache.set(f'otp:{user.email}', otp_code, timeout=900)
+        cache.delete(f'otp_attempts:{user.email}')
         send_otp_email_task.delay(user.email, otp_code)
 
         response_data = {'detail': 'Регистрация прошла успешно. Проверьте email для подтверждения.'}
@@ -109,12 +115,17 @@ class AuthViewSet(viewsets.GenericViewSet):
         email = serializer.validated_data['email']
         code = serializer.validated_data['code']
 
+        cache.add(f'otp_attempts:{email}', 0, timeout=900)
+        if cache.incr(f'otp_attempts:{email}') > 5:
+            cache.delete(f'otp:{email}')
+            return Response({'detail': 'Лимит попыток. Запросите новый код.'}, status=400)
+
         cached_code = cache.get(f'otp:{email}')
         if not cached_code:
-            return Response({'detail': 'Код не найден или истёк'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Неверный или истёкший код'}, status=status.HTTP_400_BAD_REQUEST)
 
         if str(cached_code) != str(code):
-            return Response({'detail': 'Неверный код'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Неверный или истёкший код'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             user = User.objects.get(email=email)
@@ -131,12 +142,14 @@ class AuthViewSet(viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
 
         email = serializer.validated_data['email']
-        otp_code = str(random.randint(100000, 999999))
+        otp_code = str(secrets.randbelow(900000) + 100000)
 
-        cache.set(f'otp_reset:{email}', otp_code, timeout=900)
-        send_otp_email_task.delay(email, otp_code, is_reset=True)
+        if User.objects.filter(email=email, is_active=True).exists():
+            cache.set(f'otp_reset:{email}', otp_code, timeout=900)
+            cache.delete(f'otp_reset_attempts:{email}')
+            send_otp_email_task.delay(email, otp_code, is_reset=True)
 
-        response_data = {'detail': 'Код для сброса пароля отправлен на email'}
+        response_data = {'detail': 'Если аккаунт существует, код отправлен на email.'}
         if settings.DEBUG:
             response_data['debug_code'] = otp_code
 
@@ -151,17 +164,25 @@ class AuthViewSet(viewsets.GenericViewSet):
         code = serializer.validated_data['code']
         new_password = serializer.validated_data['new_password']
 
+        cache.add(f'otp_reset_attempts:{email}', 0, timeout=900)
+        if cache.incr(f'otp_reset_attempts:{email}') > 5:
+            cache.delete(f'otp_reset:{email}')
+            return Response({'detail': 'Лимит попыток. Запросите новый код.'}, status=400)
+
         cached_code = cache.get(f'otp_reset:{email}')
         if not cached_code:
-            return Response({'detail': 'Код не найден или истёк'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Неверный или истёкший код'}, status=status.HTTP_400_BAD_REQUEST)
 
         if str(cached_code) != str(code):
-            return Response({'detail': 'Неверный код'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': 'Неверный или истёкший код'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             user = User.objects.get(email=email)
             user.set_password(new_password)
             user.save(update_fields=['password'])
+            from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
+            for token in OutstandingToken.objects.filter(user=user):
+                BlacklistedToken.objects.get_or_create(token=token)
             cache.delete(f'otp_reset:{email}')
             return Response({'detail': 'Пароль успешно изменён'})
         except User.DoesNotExist:
@@ -212,6 +233,8 @@ class AdminUserViewSet(viewsets.ModelViewSet):
 
 
 class SendOTPView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
     permission_classes = [AllowAny]
     serializer_class = SendOTPSerializer
 
@@ -221,10 +244,12 @@ class SendOTPView(APIView):
         serializer.is_valid(raise_exception=True)
 
         email = serializer.validated_data['email']
-        otp_code = str(random.randint(100000, 999999))
+        otp_code = str(secrets.randbelow(900000) + 100000)
 
-        cache.set(f'otp:{email}', otp_code, timeout=900)
-        send_otp_email_task.delay(email, otp_code)
+        if User.objects.filter(email=email, is_email_verified=False, is_active=True).exists():
+            cache.set(f'otp:{email}', otp_code, timeout=900)
+            cache.delete(f'otp_attempts:{email}')
+            send_otp_email_task.delay(email, otp_code)
 
         response_data = {'detail': f'Код подтверждения отправлен на {email}'}
         if settings.DEBUG:
@@ -234,13 +259,18 @@ class SendOTPView(APIView):
 
 
 class GoogleRedirectView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
     permission_classes = [AllowAny]
     serializer_class = GoogleRedirectSerializer
 
     @extend_schema(responses={200: GoogleRedirectSerializer})
     def get(self, request):
         redirect_uri = request.build_absolute_uri('/api/v1/auth/google/redirect/')
+        state = secrets.token_urlsafe(32)
+        request.session['google_oauth_state'] = state
         params = {
+            'state': state,
             'client_id': settings.GOOGLE_OAUTH_CLIENT_ID,
             'redirect_uri': redirect_uri,
             'response_type': 'code',
@@ -256,43 +286,53 @@ class GoogleRedirectView(APIView):
 
 
 class GoogleLoginView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
     permission_classes = [AllowAny]
 
     @extend_schema(exclude=True)
     def get(self, request):
-        frontend_login = f"{settings.FRONTEND_URL}/login"
+        frontend_login = f"{settings.FRONTEND_URL}/#auth"
 
+        expected_state = request.session.pop('google_oauth_state', '')
+        supplied_state = request.query_params.get('state', '')
+        if not expected_state or not secrets.compare_digest(expected_state, supplied_state):
+            return redirect(frontend_login)
         code = request.query_params.get('code')
         if not code:
             return redirect(frontend_login)
 
         redirect_uri = request.build_absolute_uri('/api/v1/auth/google/redirect/')
 
-        token_response = requests.post(
-            'https://oauth2.googleapis.com/token',
-            data={
-                'code': code,
-                'client_id': settings.GOOGLE_OAUTH_CLIENT_ID,
-                'client_secret': settings.GOOGLE_OAUTH_CLIENT_SECRET,
-                'redirect_uri': redirect_uri,
-                'grant_type': 'authorization_code',
-            },
-            timeout=10,
-        )
-        token_data = token_response.json()
-        access_token = token_data.get('access_token')
+        try:
+            token_response = requests.post(
+                'https://oauth2.googleapis.com/token',
+                data={
+                    'code': code,
+                    'client_id': settings.GOOGLE_OAUTH_CLIENT_ID,
+                    'client_secret': settings.GOOGLE_OAUTH_CLIENT_SECRET,
+                    'redirect_uri': redirect_uri,
+                    'grant_type': 'authorization_code',
+                },
+                timeout=10,
+            )
+            token_data = token_response.json()
+            access_token = token_data.get('access_token')
 
-        if not access_token:
+            if not access_token:
+                return redirect(frontend_login)
+
+            user_info = requests.get(
+                'https://www.googleapis.com/oauth2/v3/userinfo',
+                headers={'Authorization': f'Bearer {access_token}'},
+                timeout=10,
+            ).json()
+
+        except (requests.RequestException, ValueError):
             return redirect(frontend_login)
 
-        user_info = requests.get(
-            'https://www.googleapis.com/oauth2/v3/userinfo',
-            headers={'Authorization': f'Bearer {access_token}'},
-            timeout=10,
-        ).json()
-
         email = user_info.get('email')
-        if not email:
+        if not email or user_info.get('email_verified') is not True:
             return redirect(frontend_login)
 
         full_name = f"{user_info.get('given_name', '')} {user_info.get('family_name', '')}".strip() or email
@@ -304,6 +344,11 @@ class GoogleLoginView(APIView):
             }
         )
 
+        if not user.is_active:
+            return redirect(frontend_login)
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            user.save(update_fields=['is_email_verified'])
         refresh = RefreshToken.for_user(user)
         return redirect(
             f"{settings.FRONTEND_URL}/auth/google/callback"
