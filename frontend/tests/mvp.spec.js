@@ -54,7 +54,7 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       if (scenario !== 'edible') await volunteer.goto('/#map'); else await login(volunteer, 'Волонтёр');
       await expect(volunteer.locator('#requests-map')).toBeVisible();
       await expect.poll(() => volunteer.locator('#requests-map img.leaflet-tile').evaluateAll(tiles => tiles.some(t => t.complete && t.naturalWidth > 0))).toBe(true);
-      await expect(volunteer.locator('#requests-map path.leaflet-interactive').first()).toBeAttached();
+      await expect(volunteer.locator('#requests-map .eco-marker').first()).toBeAttached();
       const found = volunteer.locator(`[data-request-id="${food.id}"]`);
       await expect(found.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
       await found.getByRole('button', { name: 'Взять заявку' }).click();
