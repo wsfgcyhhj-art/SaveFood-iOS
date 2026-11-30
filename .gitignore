@@ -18,6 +18,10 @@ static/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+node_modules/
+frontend/build/
+frontend/test-results/
+frontend/playwright-report/
 celerybeat-schedule
 celerybeat.pid
 .idea/

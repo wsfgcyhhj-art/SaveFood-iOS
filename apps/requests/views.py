@@ -7,9 +7,10 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import PermissionDenied
 from drf_spectacular.utils import extend_schema
 
-from apps.users.permissions import IsVolunteerOrAbove, IsAdmin
+from apps.users.permissions import IsVolunteer
 from apps.dropoff_points.models import DropoffPoint
 from .models import FoodRequest, FoodRequestStatus
 from .serializers import (
@@ -61,10 +62,31 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
         if self.action in ['list', 'retrieve', 'map']:
             return [AllowAny()]
         if self.action in ['accept', 'pickup', 'deliver']:
-            return [IsVolunteerOrAbove()]
-        if self.action in ['destroy']:
-            return [IsAdmin()]
+            return [IsVolunteer()]
         return [IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.action in ['update', 'partial_update', 'destroy']:
+            qs = qs.select_for_update(of=('self',))
+        return qs
+
+    def get_object(self):
+        obj = super().get_object()
+        if self.action in ['update', 'partial_update', 'destroy']:
+            if obj.donor_id != self.request.user.pk:
+                raise PermissionDenied('Изменять заявку может только её автор.')
+            if obj.status != FoodRequestStatus.CREATED:
+                raise serializers.ValidationError('Изменять или отменять можно только созданную заявку.')
+        return obj
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         serializer.save(donor=self.request.user)
@@ -121,20 +143,17 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 })
             if (
                 food_request.volunteer_id != request.user.id
-                and request.user.role != 'admin'
-                and not request.user.is_superuser
             ):
-                raise serializers.ValidationError({
+                raise PermissionDenied({
                     'detail': 'Подтвердить забор может только назначенный на заявку волонтёр.'
                 })
 
             new_category = input_serializer.validated_data.get('final_category')
-            if new_category and new_category != food_request.final_category:
+            if new_category:
                 food_request.final_category = new_category
-                food_request.points_reward = calculate_points_reward(
-                    new_category,
-                    float(food_request.weight_kg),
-                )
+            food_request.points_reward = calculate_points_reward(
+                food_request.final_category, float(food_request.weight_kg),
+            )
 
             food_request.status = FoodRequestStatus.PICKED_UP
             food_request.picked_up_at = timezone.now()
@@ -167,18 +186,18 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 })
             if (
                 food_request.volunteer_id != request.user.id
-                and request.user.role != 'admin'
-                and not request.user.is_superuser
             ):
-                raise serializers.ValidationError({
+                raise PermissionDenied({
                     'detail': 'Завершить доставку может только назначенный на заявку волонтёр.'
                 })
 
             dropoff_point_id = input_serializer.validated_data.get('dropoff_point_id')
             if dropoff_point_id:
-                point = DropoffPoint.objects.filter(pk=dropoff_point_id).first()
+                point = DropoffPoint.objects.filter(
+                    pk=dropoff_point_id, is_active=True, type=food_request.final_category,
+                ).first()
                 if not point:
-                    raise serializers.ValidationError({'dropoff_point_id': 'Точка приёма не найдена.'})
+                    raise serializers.ValidationError({'dropoff_point_id': 'Нужна активная точка для этой категории еды.'})
                 food_request.dropoff_point = point
 
             food_request.status = FoodRequestStatus.DELIVERED

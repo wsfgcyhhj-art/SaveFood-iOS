@@ -84,7 +84,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'apps.users.authentication.ActiveJWTAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticatedOrReadOnly',
@@ -122,6 +122,8 @@ FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173').rstrip('/
 
 GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
 GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-2.5-flash')
+
+DEMO_ENABLED = config('DEMO_ENABLED', default=False, cast=bool)
 
 PHOTO_RETENTION_DAYS = config('PHOTO_RETENTION_DAYS', default=7, cast=int)
 

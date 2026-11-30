@@ -41,7 +41,7 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
     if category == 'EDIBLE':
         comment = (
             f'Определена категория "{detected_type}". '
-            'Признаков порчи не обнаружено, продукты подходят для передачи в пункты раздачи.'
+            'Локальная оценка только по описанию; фото не проверено. Волонтёр должен осмотреть еду.'
         )
     else:
         comment = (
@@ -120,16 +120,20 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             .get('text', '')
         )
         parsed = json.loads(raw_text)
-        ai_category = str(parsed.get('ai_category', 'EDIBLE')).upper()
+        ai_category = str(parsed['ai_category']).upper()
         if ai_category not in ('EDIBLE', 'RECYCLING'):
-            ai_category = 'EDIBLE'
+            raise ValueError('Invalid category')
+        if not isinstance(parsed.get('food_type'), str) or not parsed['food_type'].strip():
+            raise ValueError('Missing food type')
+        if not isinstance(parsed.get('ai_comment'), str) or not parsed['ai_comment'].strip():
+            raise ValueError('Missing comment')
 
-        points_reward = int(parsed.get('points_reward') or calculate_points_reward(ai_category, weight_kg))
+        points_reward = calculate_points_reward(ai_category, weight_kg)
         return {
             'food_type': str(parsed.get('food_type') or 'Продукты питания'),
             'ai_category': ai_category,
             'ai_comment': str(parsed.get('ai_comment') or 'Оценка выполнена успешно.'),
-            'points_reward': max(points_reward, 10),
+            'points_reward': points_reward,
             'source': 'gemini',
         }
     except Exception:

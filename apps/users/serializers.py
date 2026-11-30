@@ -5,6 +5,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 User = get_user_model()
 
 
+class DemoLoginSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=User.Role.choices)
+
+
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
     password2 = serializers.CharField(write_only=True)
