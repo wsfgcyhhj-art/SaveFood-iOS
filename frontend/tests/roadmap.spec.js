@@ -50,6 +50,7 @@ test('farmer feed, map, fractions and daily capacity settings', async ({ page })
   await login(page, 'Фермер / Переработчик');
   await expect(page.getByRole('heading', { name: 'Кабинет фермера', exact: true })).toBeVisible();
   await expect(page.locator('#farmer-map')).toBeVisible();
+  await expect(page.locator('[data-farmer-request] a').first()).toHaveAttribute('href', /2gis.kg\/bishkek\/directions\/points\//);
   await expect(page.getByRole('heading', { name: 'Входящие партии · На переработку', exact: true })).toBeVisible();
   await page.getByLabel('Лимит приёма на сегодня, кг').fill('150');
   await page.getByLabel('Компост', { exact: true }).check();
