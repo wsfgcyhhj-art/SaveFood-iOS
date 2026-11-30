@@ -47,3 +47,26 @@ class AuditSecurityTests(APITestCase):
  def test_auth_requests_are_rate_limited(self):
   statuses=[self.client.get('/api/v1/auth/demo/').status_code for _ in range(61)]
   self.assertEqual(statuses[-1],429)
+
+ def test_verified_volunteer_cannot_accept_own_food_for_points(self):
+  u=User.objects.create_user(email='self@example.test',full_name='Self',role='volunteer',is_verified=True)
+  f=FoodRequest.objects.create(donor=u,description='food',latitude=42.8,longitude=74.5,address='demo')
+  self.client.force_authenticate(u);self.assertEqual(self.client.patch(f'/api/v1/requests/{f.pk}/accept/').status_code,403)
+  u.refresh_from_db();self.assertEqual(u.points_balance,0)
+
+ def test_admin_login_without_next_redirects_to_admin(self):
+  User.objects.create_superuser(email='staff@example.test',full_name='Staff',password='StaffPass123!')
+  r=self.client.post('/admin/login/',{'username':'staff@example.test','password':'StaffPass123!'})
+  self.assertEqual(r.status_code,302);self.assertEqual(r['Location'],'/admin/')
+
+ def test_dropoff_points_expose_is_farmer_point_flag(self):
+  from apps.dropoff_points.models import DropoffPoint
+  from apps.impact.models import FarmerProfile
+  regular=DropoffPoint.objects.create(name='Regular',type='RECYCLING',address='Bishkek',latitude='42.87',longitude='74.58')
+  farm_pt=DropoffPoint.objects.create(name='Farm',type='RECYCLING',address='Bishkek',latitude='42.91',longitude='74.63')
+  farmer=User.objects.create_user(email='farm@example.test',full_name='Farm',role='farmer',is_verified=True)
+  FarmerProfile.objects.create(user=farmer,point=farm_pt,fractions=['compost'])
+  items=self.client.get('/api/v1/dropoff-points/').data
+  by_id={p['id']:p for p in (items['results'] if isinstance(items,dict) else items)}
+  self.assertFalse(by_id[regular.pk]['is_farmer_point'])
+  self.assertTrue(by_id[farm_pt.pk]['is_farmer_point'])

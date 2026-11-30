@@ -18,3 +18,7 @@ test('farmer tooltip treats untrusted food titles as text',async({page})=>{
  await page.route('**/api/v1/farmer/incoming/',route=>route.fulfill({json:[{id:999999,title:'<img src=x onerror="window.auditXss=true">',description:'test',status:'CREATED',final_category:'RECYCLING',weight_kg:1,latitude:42.8746,longitude:74.5698}]}));
  await page.goto('/#auth');await page.getByRole('button',{name:'Фермер / Переработчик',exact:true}).click();await expect(page.locator('#farmer-map')).toBeVisible();await page.locator('#farmer-map .eco-marker').last().hover();await expect(page.locator('.leaflet-tooltip')).toContainText('<img');await expect(page.locator('.leaflet-tooltip img')).toHaveCount(0);expect(await page.evaluate(()=>window.auditXss)).toBeUndefined();
 });
+
+test('arbitrary callback fragments cannot silently log a browser into another account',async({page})=>{
+ const response=await page.request.post('/api/v1/auth/demo/',{data:{role:'volunteer'}});expect(response.status()).toBe(200);const token=await response.json();await page.goto('/auth/google/callback#access='+token.access+'&refresh='+token.refresh);await expect(page.locator('[data-screen="auth"]')).toBeVisible();expect(await page.evaluate(()=>sessionStorage.getItem('savefood.access'))).toBeNull();
+});
