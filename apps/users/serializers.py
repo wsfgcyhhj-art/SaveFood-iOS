@@ -1,0 +1,139 @@
+from django.contrib.auth import get_user_model
+from rest_framework import serializers
+from rest_framework_simplejwt.tokens import RefreshToken
+
+User = get_user_model()
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=8)
+    password2 = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = User
+        fields = ['email', 'full_name', 'phone', 'password', 'password2']
+
+    def validate(self, data):
+        if data['password'] != data['password2']:
+            raise serializers.ValidationError({'password2': 'Пароли не совпадают'})
+        return data
+
+    def create(self, validated_data):
+        validated_data.pop('password2')
+        password = validated_data.pop('password')
+        validated_data['role'] = User.Role.DONOR
+        user = User(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True)
+
+    def validate(self, data):
+        from django.contrib.auth import authenticate
+        user = authenticate(email=data['email'], password=data['password'])
+        if not user:
+            raise serializers.ValidationError('Неверный email или пароль')
+        if not user.is_active:
+            raise serializers.ValidationError('Аккаунт заблокирован')
+        if not user.is_email_verified:
+            raise serializers.ValidationError('Email не подтверждён. Проверьте почту и введите код.')
+        tokens = RefreshToken.for_user(user)
+        return {
+            'access': str(tokens.access_token),
+            'refresh': str(tokens),
+            'user_id': user.id,
+            'role': user.role,
+            'full_name': user.full_name,
+            'points_balance': user.points_balance,
+            'organization_id': user.organization_id,
+        }
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    organization_name = serializers.CharField(source='organization.name', read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'email', 'full_name', 'phone', 'role',
+            'organization', 'organization_name', 'points_balance',
+            'is_verified', 'avatar', 'is_email_verified', 'created_at',
+        ]
+        read_only_fields = [
+            'id', 'email', 'role', 'organization', 'organization_name',
+            'points_balance', 'is_verified', 'is_email_verified', 'created_at',
+        ]
+
+
+class UserShortInfoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['id', 'full_name', 'email', 'phone', 'role', 'points_balance']
+
+
+class UserAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            'id', 'email', 'full_name', 'phone', 'role',
+            'organization', 'points_balance', 'is_verified',
+            'is_active', 'is_email_verified', 'created_at',
+        ]
+        read_only_fields = ['id', 'email', 'created_at']
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_old_password(self, value):
+        user = self.context['request'].user
+        if not user.check_password(value):
+            raise serializers.ValidationError('Неверный текущий пароль')
+        return value
+
+    def save(self):
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
+        user = self.context['request'].user
+        user.set_password(self.validated_data['new_password'])
+        user.save()
+        for token in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(token=token)
+
+
+class VerifyEmailSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.CharField(max_length=6)
+
+
+class SendOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField(help_text="Email на который будет отправлен код подтверждения")
+
+
+class GoogleRedirectSerializer(serializers.Serializer):
+    authorization_url = serializers.URLField(read_only=True, help_text="URL для перенаправления на авторизацию Google")
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        if not User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("Пользователь с таким email не найден.")
+        return value
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.CharField(max_length=6)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password_confirm = serializers.CharField(write_only=True)
+
+    def validate(self, data):
+        if data.get('new_password') != data.get('new_password_confirm'):
+            raise serializers.ValidationError({'new_password_confirm': 'Пароли не совпадают'})
+        return data

@@ -1,0 +1,112 @@
+from django.conf import settings
+from django.db import models
+from apps.base.models import TimeStampedModel
+
+
+class SuitabilityCategory(models.TextChoices):
+    EDIBLE = 'EDIBLE', 'Съедобно'
+    RECYCLING = 'RECYCLING', 'На переработку (компост / корм животным)'
+
+
+class FoodRequestStatus(models.TextChoices):
+    CREATED = 'CREATED', 'Создана'
+    ACCEPTED = 'ACCEPTED', 'Принята волонтёром'
+    PICKED_UP = 'PICKED_UP', 'Забрана'
+    DELIVERED = 'DELIVERED', 'Доставлена'
+
+
+class FoodRequest(TimeStampedModel):
+    donor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='donated_food_requests',
+        verbose_name='Отправитель',
+    )
+    volunteer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_food_requests',
+        verbose_name='Волонтёр',
+    )
+    dropoff_point = models.ForeignKey(
+        'dropoff_points.DropoffPoint',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='food_requests',
+        verbose_name='Точка приёма',
+    )
+    photo = models.ImageField(
+        upload_to='requests/photos/',
+        null=True,
+        blank=True,
+        verbose_name='Основное фото еды',
+    )
+    title = models.CharField(max_length=255, blank=True, verbose_name='Название блюд / продуктов')
+    description = models.TextField(verbose_name='Подробное описание')
+    weight_kg = models.DecimalField(max_digits=7, decimal_places=2, default=1.00, verbose_name='Вес (кг)')
+    portions = models.PositiveIntegerField(null=True, blank=True, verbose_name='Количество порций')
+    expiry_info = models.CharField(max_length=255, blank=True, verbose_name='Дата приготовления / срок годности')
+    storage_conditions = models.CharField(max_length=255, blank=True, verbose_name='Условия хранения')
+    pickup_time_window = models.CharField(max_length=255, blank=True, verbose_name='Временное окно забора')
+    food_type = models.CharField(max_length=100, blank=True, verbose_name='Тип продукта (ИИ)')
+    ai_category = models.CharField(
+        max_length=20,
+        choices=SuitabilityCategory.choices,
+        default=SuitabilityCategory.EDIBLE,
+        verbose_name='Категория пригодности (ИИ)',
+    )
+    final_category = models.CharField(
+        max_length=20,
+        choices=SuitabilityCategory.choices,
+        default=SuitabilityCategory.EDIBLE,
+        verbose_name='Итоговая категория пригодности',
+    )
+    ai_comment = models.TextField(blank=True, verbose_name='Комментарий-обоснование ИИ')
+    points_reward = models.PositiveIntegerField(default=50, verbose_name='Награда в баллах')
+    points_awarded = models.BooleanField(default=False, verbose_name='Баллы начислены')
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, verbose_name='Широта')
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, verbose_name='Долгота')
+    address = models.CharField(max_length=255, verbose_name='Адрес')
+    status = models.CharField(
+        max_length=20,
+        choices=FoodRequestStatus.choices,
+        default=FoodRequestStatus.CREATED,
+        verbose_name='Статус',
+    )
+    accepted_at = models.DateTimeField(null=True, blank=True, verbose_name='Время принятия')
+    picked_up_at = models.DateTimeField(null=True, blank=True, verbose_name='Время забора')
+    delivered_at = models.DateTimeField(null=True, blank=True, verbose_name='Время доставки')
+
+    def save(self, *args, **kwargs):
+        if not self.final_category and self.ai_category:
+            self.final_category = self.ai_category
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'#{self.id} | {self.final_category} | {self.status}'
+
+    class Meta:
+        verbose_name = 'Заявка на еду'
+        verbose_name_plural = 'Заявки на еду'
+        ordering = ['-created_at']
+
+
+class FoodRequestPhoto(models.Model):
+    food_request = models.ForeignKey(
+        FoodRequest,
+        on_delete=models.CASCADE,
+        related_name='photos',
+        verbose_name='Заявка',
+    )
+    image = models.ImageField(upload_to='requests/photos/', verbose_name='Фото')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата загрузки')
+
+    def __str__(self):
+        return f'Фото {self.id} -> заявка {self.food_request_id}'
+
+    class Meta:
+        verbose_name = 'Фото заявки'
+        verbose_name_plural = 'Фото заявок'
