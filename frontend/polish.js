@@ -1,5 +1,5 @@
 import confetti from 'canvas-confetti';
-export const celebrate = () => confetti({particleCount:70,spread:65,origin:{y:.7},disableForReducedMotion:true,colors:['#16A34A','#F59E0B','#86EFAC']});
+export const celebrate = () => confetti({particleCount:70,zIndex:2200,spread:65,origin:{y:.7},disableForReducedMotion:true,colors:['#16A34A','#F59E0B','#86EFAC']});
 export async function compressPhoto(file) {
  const bitmap=await createImageBitmap(file); const scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));
  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
