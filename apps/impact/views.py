@@ -222,6 +222,7 @@ class POSSyncView(APIView):
 
 
 class FarmerViewSet(viewsets.GenericViewSet):
+    queryset = FoodRequest.objects.none()
     permission_classes = [IsAuthenticated]
     serializer_class = FarmerSerializer
     lookup_value_regex = r'[0-9]+'

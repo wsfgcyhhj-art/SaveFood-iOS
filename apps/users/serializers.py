@@ -5,6 +5,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 User = get_user_model()
 
 
+class EmptySerializer(serializers.Serializer):
+    pass
+
+
 class DemoLoginSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=User.Role.choices)
 
@@ -18,6 +22,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         fields = ['email', 'full_name', 'phone', 'password', 'password2']
 
     def validate(self, data):
+        if self.initial_data.get('role', 'donor') != 'donor':
+            raise serializers.ValidationError({'role': 'Роль назначается администратором или менеджером.'})
         if data['password'] != data['password2']:
             raise serializers.ValidationError({'password2': 'Пароли не совпадают'})
         return data
@@ -126,8 +132,6 @@ class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        if not User.objects.filter(email=value).exists():
-            raise serializers.ValidationError("Пользователь с таким email не найден.")
         return value
 
 

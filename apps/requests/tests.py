@@ -121,12 +121,12 @@ class RequestPermissionsTests(APITestCase):
         self.assertEqual(self.client.patch(f'/api/v1/manager/volunteers/{self.volunteer.pk}/revoke/').status_code, 404)
 
     @patch('apps.users.views.send_otp_email_task.delay')
-    def test_public_registration_always_creates_donor(self, send):
+    def test_public_registration_rejects_privileged_roles(self, send):
         for role in ['volunteer', 'admin']:
             r = self.client.post('/api/v1/auth/register/', {'email': role+'@example.test', 'full_name': 'Test',
                 'password': 'Strong-test-123', 'password2': 'Strong-test-123', 'role': role})
-            self.assertEqual(r.status_code, 201, r.data)
-            self.assertEqual(User.objects.get(email=role+'@example.test').role, 'donor')
+            self.assertEqual(r.status_code, 400, r.data)
+            self.assertFalse(User.objects.filter(email=role+'@example.test').exists())
 
     @override_settings(DEMO_ENABLED=True)
     def test_seed_idempotence_demo_roles_and_disabled_gate(self):

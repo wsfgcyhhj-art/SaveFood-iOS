@@ -47,6 +47,8 @@ class ManagerVolunteerViewSet(viewsets.ModelViewSet):
         return None
 
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return User.objects.none()
         user = self.request.user
         qs = (
             User.objects
