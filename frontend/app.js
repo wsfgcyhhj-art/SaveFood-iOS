@@ -34,7 +34,7 @@ const go = (name, id = '') => {
 const category = food => badge(food.final_category === 'RECYCLING' ? 'На переработку' : 'Съедобно', food.final_category === 'RECYCLING' ? 'amber' : '', food.final_category === 'RECYCLING' ? 'recycle' : 'leaf');
 const image = food => food.photo ? `<img class="food-photo" src="${esc(food.photo)}" alt="${esc(food.title || 'Фото еды')}">` : `<div class="request-thumb">${icon('package')}</div>`;
 const textField = (label, name, type = 'text', required = true) => `<label class="field"><span>${esc(label)}</span><input class="input" name="${name}" type="${type}" value="${esc(state.form[name] || '')}" ${type === 'number' ? 'step="any"' : ''} ${required ? 'required' : ''}></label>`;
-const statusLine = food => `<div class="status-line" aria-label="Статус: ${labels[food.status]}">${steps.map((s, i) => `<span class="${i <= steps.indexOf(food.status) ? 'done' : ''}"></span>`).join('')}</div>`;
+const statusLine = food => `<div class="status-line" role="img" aria-label="Статус: ${labels[food.status]}">${steps.map((s, i) => `<span class="${i <= steps.indexOf(food.status) ? 'done' : ''}"></span>`).join('')}</div>`;
 const balance = () => `<div class="card balance"><span>Ваш баланс</span><strong data-testid="balance">${state.me?.points_balance ?? 0} баллов</strong><small>Баллы начисляются после подтверждения забора</small></div>`;
 const empty = message => `<div class="card empty"><p>${esc(message)}</p></div>`;
 
@@ -276,7 +276,7 @@ function mountMaps() {
     const map = makeMap('farmer-map');
     const point=state.points.find(p=>p.id===state.farmer.point_id), food=state.incoming.find(f=>f.id===state.selected)||state.incoming.find(f=>f.status!=='DELIVERED');
     if(point&&food){pin(L,[Number(point.latitude),Number(point.longitude)],'POINT').addTo(map);L.polyline([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{padding:[30,30],animate:false});}
-    state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => pin(L,[Number(f.latitude), Number(f.longitude)],'RECYCLING').addTo(map).bindTooltip(f.title || 'Партия'));
+    state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => pin(L,[Number(f.latitude), Number(f.longitude)],'RECYCLING').addTo(map).bindTooltip(esc(f.title || 'Партия')));
   }
   if (document.querySelector('#pick-map')) {
     const center = [Number(state.form.latitude), Number(state.form.longitude)];
@@ -310,7 +310,7 @@ function mountMaps() {
     const f = state.food, map = makeMap('delivery-map', [Number(f.latitude), Number(f.longitude)]);
     L.circleMarker([Number(f.latitude), Number(f.longitude)], { color: '#16A34A' }).addTo(map).bindTooltip('Место забора');
     const target=nearest(f).find(p=>p.id===f.selectedPoint)||nearest(f)[0];if(target){L.polyline([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{padding:[30,30],animate:false});}
-    nearest(f).forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(p.name));
+    nearest(f).forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(esc(p.name)));
   }
 }
 
