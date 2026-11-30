@@ -1,0 +1,292 @@
+import random
+from urllib.parse import urlencode
+
+import requests
+from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.core.cache import cache
+from django.shortcuts import redirect
+from rest_framework import status, viewsets, serializers
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.decorators import action
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+from drf_spectacular.utils import extend_schema
+
+from .tasks import send_otp_email_task
+from .serializers import (
+    RegisterSerializer,
+    LoginSerializer,
+    UserProfileSerializer,
+    UserAdminSerializer,
+    ChangePasswordSerializer,
+    SendOTPSerializer,
+    GoogleRedirectSerializer,
+    VerifyEmailSerializer,
+    ForgotPasswordSerializer,
+    ResetPasswordSerializer,
+    UserShortInfoSerializer,
+)
+from .permissions import IsAdmin
+
+User = get_user_model()
+
+
+class AuthViewSet(viewsets.GenericViewSet):
+    permission_classes = [AllowAny]
+    serializer_class = serializers.Serializer
+
+    def get_serializer_class(self):
+        if self.action == 'register':
+            return RegisterSerializer
+        elif self.action == 'login':
+            return LoginSerializer
+        elif self.action == 'verify_email':
+            return VerifyEmailSerializer
+        elif self.action == 'forgot_password':
+            return ForgotPasswordSerializer
+        elif self.action == 'reset_password':
+            return ResetPasswordSerializer
+        return super().get_serializer_class()
+
+    @action(detail=False, methods=['post'])
+    def register(self, request):
+        s = self.get_serializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = s.save()
+
+        otp_code = str(random.randint(100000, 999999))
+        cache.set(f'otp:{user.email}', otp_code, timeout=900)
+        send_otp_email_task.delay(user.email, otp_code)
+
+        response_data = {'detail': 'Регистрация прошла успешно. Проверьте email для подтверждения.'}
+        if settings.DEBUG:
+            response_data['debug_code'] = otp_code
+
+        return Response(response_data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'])
+    def login(self, request):
+        s = self.get_serializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response(s.validated_data)
+
+    @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
+    def logout(self, request):
+        try:
+            refresh = request.data['refresh']
+            token = RefreshToken(refresh)
+            token.blacklist()
+            return Response({'detail': 'Выход выполнен'})
+        except Exception:
+            return Response({'detail': 'Неверный токен'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['post'], url_path='verify-email')
+    def verify_email(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        code = serializer.validated_data['code']
+
+        cached_code = cache.get(f'otp:{email}')
+        if not cached_code:
+            return Response({'detail': 'Код не найден или истёк'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if str(cached_code) != str(code):
+            return Response({'detail': 'Неверный код'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            user = User.objects.get(email=email)
+            user.is_email_verified = True
+            user.save(update_fields=['is_email_verified'])
+            cache.delete(f'otp:{email}')
+            return Response({'detail': 'Email подтверждён'})
+        except User.DoesNotExist:
+            return Response({'detail': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=False, methods=['post'], url_path='forgot-password')
+    def forgot_password(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        otp_code = str(random.randint(100000, 999999))
+
+        cache.set(f'otp_reset:{email}', otp_code, timeout=900)
+        send_otp_email_task.delay(email, otp_code, is_reset=True)
+
+        response_data = {'detail': 'Код для сброса пароля отправлен на email'}
+        if settings.DEBUG:
+            response_data['debug_code'] = otp_code
+
+        return Response(response_data, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='reset-password')
+    def reset_password(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        code = serializer.validated_data['code']
+        new_password = serializer.validated_data['new_password']
+
+        cached_code = cache.get(f'otp_reset:{email}')
+        if not cached_code:
+            return Response({'detail': 'Код не найден или истёк'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if str(cached_code) != str(code):
+            return Response({'detail': 'Неверный код'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            user = User.objects.get(email=email)
+            user.set_password(new_password)
+            user.save(update_fields=['password'])
+            cache.delete(f'otp_reset:{email}')
+            return Response({'detail': 'Пароль успешно изменён'})
+        except User.DoesNotExist:
+            return Response({'detail': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class UserProfileViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.action == 'change_password':
+            return ChangePasswordSerializer
+        if self.action == 'me_info':
+            return UserShortInfoSerializer
+        return UserProfileSerializer
+
+    def get_object(self):
+        return self.request.user
+
+    @action(detail=False, methods=['get', 'put', 'patch'], url_path='me')
+    def me(self, request, *args, **kwargs):
+        if request.method == 'GET':
+            serializer = self.get_serializer(self.get_object())
+            return Response(serializer.data)
+        partial = request.method == 'PATCH'
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='me/info')
+    def me_info(self, request, *args, **kwargs):
+        serializer = UserShortInfoSerializer(request.user)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['post'], url_path='me/change-password')
+    def change_password(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({'detail': 'Пароль изменён'})
+
+
+class AdminUserViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsAdmin]
+    serializer_class = UserAdminSerializer
+    queryset = User.objects.select_related('organization').all().order_by('-date_joined')
+
+
+class SendOTPView(APIView):
+    permission_classes = [AllowAny]
+    serializer_class = SendOTPSerializer
+
+    @extend_schema(request=SendOTPSerializer)
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        otp_code = str(random.randint(100000, 999999))
+
+        cache.set(f'otp:{email}', otp_code, timeout=900)
+        send_otp_email_task.delay(email, otp_code)
+
+        response_data = {'detail': f'Код подтверждения отправлен на {email}'}
+        if settings.DEBUG:
+            response_data['debug_code'] = otp_code
+
+        return Response(response_data, status=status.HTTP_200_OK)
+
+
+class GoogleRedirectView(APIView):
+    permission_classes = [AllowAny]
+    serializer_class = GoogleRedirectSerializer
+
+    @extend_schema(responses={200: GoogleRedirectSerializer})
+    def get(self, request):
+        redirect_uri = request.build_absolute_uri('/api/v1/auth/google/redirect/')
+        params = {
+            'client_id': settings.GOOGLE_OAUTH_CLIENT_ID,
+            'redirect_uri': redirect_uri,
+            'response_type': 'code',
+            'scope': 'openid email profile',
+            'access_type': 'online',
+            'prompt': 'select_account',
+        }
+        url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+
+        if 'application/json' in request.headers.get('Accept', ''):
+            return Response({'authorization_url': url})
+        return redirect(url)
+
+
+class GoogleLoginView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(exclude=True)
+    def get(self, request):
+        frontend_login = f"{settings.FRONTEND_URL}/login"
+
+        code = request.query_params.get('code')
+        if not code:
+            return redirect(frontend_login)
+
+        redirect_uri = request.build_absolute_uri('/api/v1/auth/google/redirect/')
+
+        token_response = requests.post(
+            'https://oauth2.googleapis.com/token',
+            data={
+                'code': code,
+                'client_id': settings.GOOGLE_OAUTH_CLIENT_ID,
+                'client_secret': settings.GOOGLE_OAUTH_CLIENT_SECRET,
+                'redirect_uri': redirect_uri,
+                'grant_type': 'authorization_code',
+            },
+            timeout=10,
+        )
+        token_data = token_response.json()
+        access_token = token_data.get('access_token')
+
+        if not access_token:
+            return redirect(frontend_login)
+
+        user_info = requests.get(
+            'https://www.googleapis.com/oauth2/v3/userinfo',
+            headers={'Authorization': f'Bearer {access_token}'},
+            timeout=10,
+        ).json()
+
+        email = user_info.get('email')
+        if not email:
+            return redirect(frontend_login)
+
+        full_name = f"{user_info.get('given_name', '')} {user_info.get('family_name', '')}".strip() or email
+        user, _ = User.objects.get_or_create(
+            email=email,
+            defaults={
+                'full_name': full_name,
+                'is_email_verified': True,
+            }
+        )
+
+        refresh = RefreshToken.for_user(user)
+        return redirect(
+            f"{settings.FRONTEND_URL}/auth/google/callback"
+            f"#access={refresh.access_token}&refresh={refresh}"
+        )
