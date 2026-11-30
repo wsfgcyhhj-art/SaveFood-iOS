@@ -39,6 +39,8 @@ test('B2B batch, daily schedule, POS sync, certificate, badges and notification 
   await page.getByRole('button', { name: 'ESG-сертификат · Печать / PDF', exact: true }).click();
   await expect(page.locator('.esg-certificate')).toContainText('Ала-Тоо');
   await expect(page.getByRole('button', { name: 'Печать / Сохранить PDF', exact: true })).toBeVisible();
+  const pdf = await page.pdf({ format: 'A4', printBackground: true });
+  expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length).toBe(1);
   await page.goto('/#map');
   for (const id of result.request_ids) await expect(page.locator(`[data-request-id="${id}"]`)).toBeVisible();
   expect(errors).toEqual([]);
