@@ -270,7 +270,7 @@ function mountMaps() {
   if (document.querySelector('#farmer-map')) {
     const map = makeMap('farmer-map');
     const point=state.points.find(p=>p.id===state.farmer.point_id), food=state.incoming.find(f=>f.id===state.selected)||state.incoming.find(f=>f.status!=='DELIVERED');
-    if(point&&food){pin(L,[Number(point.latitude),Number(point.longitude)],'POINT').addTo(map);L.polyline([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);}
+    if(point&&food){pin(L,[Number(point.latitude),Number(point.longitude)],'POINT').addTo(map);L.polyline([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(food.latitude),Number(food.longitude)],[Number(point.latitude),Number(point.longitude)]],{padding:[30,30],animate:false});}
     state.incoming.filter(f => f.status !== 'DELIVERED').forEach(f => pin(L,[Number(f.latitude), Number(f.longitude)],'RECYCLING').addTo(map).bindTooltip(f.title || 'Партия'));
   }
   if (document.querySelector('#pick-map')) {
@@ -295,7 +295,7 @@ function mountMaps() {
       pin(L,[Number(f.latitude), Number(f.longitude)],f.final_category, Date.now()-new Date(f.created_at)<15*60000).addTo(map).bindPopup(content);
     });
     const selected=foods.find(f=>f.id===state.selected), destination=selected&&nearest(selected)[0];
-    if(destination)L.polyline([[Number(selected.latitude),Number(selected.longitude)],[Number(destination.latitude),Number(destination.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);
+    if(destination){L.polyline([[Number(selected.latitude),Number(selected.longitude)],[Number(destination.latitude),Number(destination.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(selected.latitude),Number(selected.longitude)],[Number(destination.latitude),Number(destination.longitude)]],{padding:[30,30],animate:false});}
     state.points.filter(p => state.filter === 'all' || state.filter === 'points' || p.type === state.filter).forEach(p => {
       const content = document.createElement('div'); content.textContent = `${p.name}: ${p.address}`;
       pin(L,[Number(p.latitude), Number(p.longitude)],'POINT').addTo(map).bindPopup(content);
