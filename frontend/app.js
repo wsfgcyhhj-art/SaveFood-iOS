@@ -3,7 +3,7 @@ import 'leaflet/dist/leaflet.css';
 import QRCode from 'qrcode';
 import './app.css';
 import { api, all, hasSession, setTokens } from './api.js';
-import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, logo, nav, header } from './ui.js';
+import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, nav, header } from './ui.js';
 
 const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
 const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
@@ -39,7 +39,7 @@ function navbar(active) {
 
 function home() {
   const s = state.stats;
-  return `<header class="screen-header">${logo()}${button(state.me ? roles[state.me.role] : 'Войти', state.me ? 'profile' : 'auth', 'ghost', 'user')}</header>
+  return `<header class="screen-header">${BrandLogo()}${button(state.me ? roles[state.me.role] : 'Войти', state.me ? 'profile' : 'auth', 'ghost', 'user')}</header>
     <div class="scroll"><div class="home-hero"><span class="eyebrow">Бишкек · Еда объединяет</span><h1>Меньше отходов.<br>Больше добрых связей.</h1><p class="muted">Передавайте еду людям и на переработку, получайте бонусы за подтверждённый вклад.</p></div>
     <div class="hero-visual"><div class="column hero-caption"><strong>Хорошая еда<br>нужна кому-то</strong>${badge('Каждая порция важна', '', 'heart')}</div><img src="/assets/plov.jpg" alt="Домашний плов"></div>
     ${button('Отдать еду', 'create', '', 'plus')}${button('Карта заявок', 'map', 'secondary', 'map')}
@@ -157,7 +157,7 @@ function rewards() {
 
 function qrModal() {
   const c = state.coupon;
-  return `<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="QR-код награды"><div class="modal-panel"><button class="close" data-action="close-qr" aria-label="Закрыть">${icon('x')}</button><h2>Купон получен</h2><p>${esc(c.reward_detail.title)}</p><div class="qr-box"><canvas id="coupon-qr" aria-label="QR-код купона"></canvas></div><p class="code" data-testid="coupon-token">${esc(c.qr_code_token)}</p><p class="modal-note">Списано ${c.points_spent} баллов. Demo-купон не действует на реальной кассе.</p>${button('Готово', 'close-qr')}</div></div>`;
+  return `<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="QR-код награды"><div class="modal-panel"><button class="close" data-action="close-qr" aria-label="Закрыть">${icon('x')}</button>${BrandLogo()}<h2>Купон получен</h2><p>${esc(c.reward_detail.title)}</p><div class="qr-box"><canvas id="coupon-qr" aria-label="QR-код купона"></canvas></div><p class="code" data-testid="coupon-token">${esc(c.qr_code_token)}</p><p class="modal-note">Списано ${c.points_spent} баллов. Demo-купон не действует на реальной кассе.</p>${button('Готово', 'close-qr')}</div></div>`;
 }
 
 function manager() {
@@ -210,7 +210,7 @@ function farmer() {
 
 function certificate() {
   const a = state.analytics;
-  return header('ESG-сертификат партнёра SaveFood', '', 'business') + `<div class="scroll content narrow"><section class="esg-certificate"><span class="eyebrow">SaveFood · Бишкек</span><h1>Сертификат<br>эко-вклада</h1><p>Партнёр SaveFood</p><h2>${esc(a.name || '')}</h2><div class="certificate-total">${a.saved_kg || 0}<small> кг еды спасено</small></div><p>Предотвращено ориентировочно <strong>${a.co2_kg || 0} кг CO₂</strong></p><p>Передано на переработку ${a.recycled_kg || 0} кг · Отгрузок ${a.shipments || 0}</p><p>Спасибо за вклад в устойчивый Бишкек!</p><hr><small>${esc(a.certificate_id || '')} · ${esc(a.issued_on || '')}<br>${esc(a.co2_factor || '')}<br>Учебный стенд. Сертификат платформы, не независимый ESG-аудит.</small></section>${button('Печать / Сохранить PDF', 'print-certificate')}</div>`;
+  return header('ESG-сертификат партнёра SaveFood', '', 'business') + `<div class="scroll content narrow"><section class="esg-certificate">${BrandLogo()}<span class="eyebrow">Бишкек · Партнёр SaveFood</span><h1>Сертификат<br>эко-вклада</h1><p>Партнёр SaveFood</p><h2>${esc(a.name || '')}</h2><div class="certificate-total">${a.saved_kg || 0}<small> кг еды спасено</small></div><p>Предотвращено ориентировочно <strong>${a.co2_kg || 0} кг CO₂</strong></p><p>Передано на переработку ${a.recycled_kg || 0} кг · Отгрузок ${a.shipments || 0}</p><p>Спасибо за вклад в устойчивый Бишкек!</p><hr><small>${esc(a.certificate_id || '')} · ${esc(a.issued_on || '')}<br>${esc(a.co2_factor || '')}<br>Учебный стенд. Сертификат платформы, не независимый ESG-аудит.</small></section>${button('Печать / Сохранить PDF', 'print-certificate')}</div>`;
 }
 
 function render() {
