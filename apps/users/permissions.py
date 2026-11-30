@@ -37,6 +37,7 @@ class IsVolunteer(BasePermission):
             and request.user.is_authenticated
             and request.user.role == 'volunteer'
             and request.user.is_active
+            and request.user.is_verified
         )
 
 

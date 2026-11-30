@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.decorators import action
 from rest_framework.views import APIView
+from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.tokens import RefreshToken
 from drf_spectacular.utils import extend_schema
 
@@ -27,6 +28,7 @@ from .serializers import (
     ForgotPasswordSerializer,
     ResetPasswordSerializer,
     UserShortInfoSerializer,
+    DemoLoginSerializer,
 )
 from .permissions import IsAdmin
 
@@ -38,6 +40,8 @@ class AuthViewSet(viewsets.GenericViewSet):
     serializer_class = serializers.Serializer
 
     def get_serializer_class(self):
+        if self.action == 'demo':
+            return DemoLoginSerializer
         if self.action == 'register':
             return RegisterSerializer
         elif self.action == 'login':
@@ -71,6 +75,21 @@ class AuthViewSet(viewsets.GenericViewSet):
         s = self.get_serializer(data=request.data)
         s.is_valid(raise_exception=True)
         return Response(s.validated_data)
+
+    @action(detail=False, methods=['get', 'post'], authentication_classes=[])
+    def demo(self, request):
+        if request.method == 'GET':
+            return Response({'enabled': settings.DEMO_ENABLED})
+        if not settings.DEMO_ENABLED:
+            raise PermissionDenied('Demo-вход отключён.')
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        role = serializer.validated_data['role']
+        user = User.objects.filter(email=f'{role}@demo.savefood.test', role=role).first()
+        if not user or not user.is_active or (role == 'volunteer' and not user.is_verified):
+            raise PermissionDenied('Demo-аккаунт недоступен. Запустите seed_demo или проверьте доступ.')
+        tokens = RefreshToken.for_user(user)
+        return Response({'access': str(tokens.access_token), 'refresh': str(tokens), 'role': user.role})
 
     @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
     def logout(self, request):

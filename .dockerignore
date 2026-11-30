@@ -7,3 +7,7 @@ __pycache__
 .env
 media
 static
+**/node_modules
+frontend/build
+frontend/test-results
+frontend/playwright-report

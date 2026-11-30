@@ -1,4 +1,5 @@
 from django.db import transaction
+from decimal import Decimal
 from rest_framework import serializers
 
 from apps.users.serializers import UserShortInfoSerializer
@@ -16,7 +17,7 @@ class FoodRequestPhotoSerializer(serializers.ModelSerializer):
 class FoodAnalyzeInputSerializer(serializers.Serializer):
     photo = serializers.ImageField(required=False, allow_null=True)
     description = serializers.CharField(required=True)
-    weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, required=False, default=1.00)
+    weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, required=False, default=1.00, min_value=Decimal('0.01'))
 
 
 class FoodAnalyzeOutputSerializer(serializers.Serializer):
@@ -28,6 +29,9 @@ class FoodAnalyzeOutputSerializer(serializers.Serializer):
 
 
 class FoodRequestSerializer(serializers.ModelSerializer):
+    weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal('0.01'))
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180)
     photos = FoodRequestPhotoSerializer(many=True, read_only=True)
     donor_detail = UserShortInfoSerializer(source='donor', read_only=True)
     volunteer_detail = UserShortInfoSerializer(source='volunteer', read_only=True)
@@ -58,34 +62,29 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             'id', 'donor', 'donor_detail', 'volunteer', 'volunteer_detail',
             'dropoff_point_detail', 'points_awarded', 'lat', 'lng',
             'status', 'accepted_at', 'picked_up_at', 'delivered_at',
+            'points_reward', 'food_type', 'ai_category', 'ai_comment', 'final_category', 'dropoff_point',
             'created_at', 'updated_at',
         ]
 
+    def validate(self, attrs):
+        if not self.instance or any(k in attrs for k in ('description', 'photo', 'title', 'expiry_info', 'storage_conditions')):
+            values = {k: attrs.get(k, getattr(self.instance, k, '')) for k in (
+                'description', 'photo', 'title', 'expiry_info', 'storage_conditions', 'weight_kg',
+            )}
+            result = analyze_food_with_gemini(
+                description='\n'.join(str(values[k]) for k in ('title', 'description', 'expiry_info', 'storage_conditions')),
+                image_file=values['photo'] or None,
+                weight_kg=float(values['weight_kg']),
+            )
+            attrs.update({k: result[k] for k in ('food_type', 'ai_category', 'ai_comment')})
+            attrs['final_category'] = result['ai_category']
+        category = attrs.get('final_category', getattr(self.instance, 'final_category', SuitabilityCategory.EDIBLE))
+        weight = attrs.get('weight_kg', getattr(self.instance, 'weight_kg', 1))
+        attrs['points_reward'] = calculate_points_reward(category, float(weight))
+        return attrs
+
     def create(self, validated_data):
         uploaded_photos = validated_data.pop('uploaded_photos', [])
-        photo = validated_data.get('photo')
-        description = validated_data.get('description', '')
-        weight_kg = float(validated_data.get('weight_kg') or 1.0)
-
-        if not validated_data.get('ai_comment') or not validated_data.get('food_type'):
-            ai_result = analyze_food_with_gemini(
-                description=description,
-                image_file=photo,
-                weight_kg=weight_kg,
-            )
-            validated_data.setdefault('food_type', ai_result['food_type'])
-            validated_data.setdefault('ai_category', ai_result['ai_category'])
-            validated_data.setdefault('ai_comment', ai_result['ai_comment'])
-            validated_data.setdefault('points_reward', ai_result['points_reward'])
-
-        if not validated_data.get('final_category'):
-            validated_data['final_category'] = validated_data.get('ai_category', SuitabilityCategory.EDIBLE)
-
-        if not validated_data.get('points_reward'):
-            validated_data['points_reward'] = calculate_points_reward(
-                validated_data['final_category'],
-                weight_kg,
-            )
 
         with transaction.atomic():
             food_request = FoodRequest.objects.create(**validated_data)

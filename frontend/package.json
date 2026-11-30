@@ -1,0 +1,18 @@
+{
+  "name": "savefood-web",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "esbuild app.js --bundle --outdir=build --loader:.png=file --minify",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "esbuild": "0.28.2",
+    "jsqr": "1.4.0"
+  }
+}

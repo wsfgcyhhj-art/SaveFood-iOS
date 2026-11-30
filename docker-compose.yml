@@ -71,7 +71,10 @@ services:
         condition: service_healthy
 
   nginx:
-    image: nginx:1.28-alpine
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: savefood-nginx:local
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:80"
