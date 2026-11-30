@@ -52,12 +52,15 @@ test('farmer feed, map, fractions and daily capacity settings', async ({ page })
   await expect(page.locator('#farmer-map')).toBeVisible();
   await expect(page.locator('[data-farmer-request] a').first()).toHaveAttribute('href', /2gis.kg\/bishkek\/directions\/points\//);
   await expect(page.getByRole('heading', { name: 'Входящие партии · На переработку', exact: true })).toBeVisible();
-  await page.getByLabel('Лимит приёма на сегодня, кг').fill('150');
+  const access=await page.evaluate(()=>sessionStorage.getItem('savefood.access'));
+  const profile=await (await page.request.get('/api/v1/farmer/profile/',{headers:{Authorization:'Bearer '+access}})).json();
+  const testLimit=Number(profile.received_today_kg)+100;
+  await page.getByLabel('Лимит приёма на сегодня, кг').fill(String(testLimit));
   await page.getByLabel('Компост', { exact: true }).check();
   await page.getByRole('button', { name: 'Сохранить точку', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Настройки точки сохранены');
   await page.reload();
-  await expect.poll(async () => Number(await page.getByLabel('Лимит приёма на сегодня, кг').inputValue())).toBe(150);
+  await expect.poll(async () => Number(await page.getByLabel('Лимит приёма на сегодня, кг').inputValue())).toBe(testLimit);
   const demo = async role => (await (await page.request.post('/api/v1/auth/demo/', { data: { role } })).json()).access;
   const b2b = await demo('business');
   const batch = await page.request.post('/api/v1/business/batches/', { headers: { Authorization: 'Bearer ' + b2b }, data: { title: 'E2E приёмка ' + Date.now(), description: 'Овощные очистки', weight_kg: 10, food_kind: 'recycling', expiry_info: 'Сегодня', storage_conditions: 'Отдельная тара' } });
