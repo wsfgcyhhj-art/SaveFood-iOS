@@ -6,16 +6,19 @@
     "build": "esbuild app.js --bundle --outdir=build --loader:.png=file --minify",
     "build:dist": "npm run build && node scripts/prepare-dist.mjs",
     "cap:sync": "npm run build:dist && npx cap sync android",
+    "cap:sync:ios": "npm run build:dist && npx cap sync ios",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
     "canvas-confetti": "1.9.4",
     "leaflet": "1.9.4",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^7.6.11",
     "@playwright/test": "^1.65.1",
     "esbuild": "0.28.2",

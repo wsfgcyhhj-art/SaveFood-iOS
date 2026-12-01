@@ -11,5 +11,6 @@ static
 frontend/build
 frontend/dist
 frontend/android
+frontend/ios
 frontend/test-results
 frontend/playwright-report
