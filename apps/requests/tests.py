@@ -6,6 +6,7 @@ from unittest.mock import patch, Mock
 import requests
 from PIL import Image
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import close_old_connections
@@ -25,6 +26,7 @@ User = get_user_model()
 @override_settings(GEMINI_API_KEY='', CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 class RequestPermissionsTests(APITestCase):
     def setUp(self):
+        cache.clear()
         media = tempfile.TemporaryDirectory()
         self.addCleanup(media.cleanup)
         settings = self.settings(MEDIA_ROOT=media.name)
