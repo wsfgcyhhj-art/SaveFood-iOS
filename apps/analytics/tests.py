@@ -133,6 +133,7 @@ class AdminConsoleAPITests(APITestCase):
         self.assertEqual(data['users_by_role']['volunteer'], 1)
         self.assertEqual(data['users_by_role']['manager'], 1)
         self.assertEqual(data['users_by_role']['b2b'], 1)
+        self.assertEqual(data['users_by_role']['business'], 1)
         self.assertEqual(data['users_by_role']['farmer'], 1)
         self.assertEqual(data['requests_active'], 2)
         self.assertEqual(data['requests_completed'], 2)
@@ -143,7 +144,7 @@ class AdminConsoleAPITests(APITestCase):
         self.assertGreaterEqual(len(data['top_volunteers']), 1)
         self.assertEqual(data['top_volunteers'][0]['deliveries_count'], 2)
         self.assertGreaterEqual(len(data['recent_notifications']), 1)
-        self.assertLessEqual(len(data['recent_notifications']), 10)
+        self.assertLessEqual(len(data['recent_notifications']), 15)
 
     def test_requests_moderation_filter_patch_cancel_and_delete(self):
         self.client.force_authenticate(self.admin)
@@ -356,3 +357,27 @@ class AdminConsoleAPITests(APITestCase):
         # Admin deletes reward
         self.client.force_authenticate(self.admin)
         self.assertEqual(self.client.delete(f'/api/v1/admin-console/rewards/{reward_id}/').status_code, 204)
+
+    def test_admin_can_create_user_via_post_and_overview_returns_up_to_15_logs(self):
+        self.client.force_authenticate(self.admin)
+        for i in range(18):
+            NotificationLog.objects.create(user=self.volunteer, event=f'EVT_{i}', text=f'Log {i}', status='logged')
+        ov = self.client.get('/api/v1/admin-console/overview/').data
+        self.assertEqual(len(ov['recent_notifications']), 15)
+
+        resp = self.client.post(
+            '/api/v1/admin-console/users/',
+            {
+                'email': 'created.vol@console.test',
+                'full_name': 'Созданный Волонтёр',
+                'phone': '+996 555 888 999',
+                'role': 'volunteer',
+                'organization': self.org.pk,
+                'password': 'StrongPassword123',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data['role'], 'volunteer')
+        self.assertTrue(resp.data['is_verified'])
+        self.assertTrue(User.objects.filter(email='created.vol@console.test').exists())

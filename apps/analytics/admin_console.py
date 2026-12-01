@@ -81,15 +81,20 @@ class AdminFoodRequestSerializer(serializers.ModelSerializer):
             'photo', 'photos', 'title', 'description', 'weight_kg', 'portions',
             'expiry_info', 'storage_conditions', 'pickup_time_window', 'contact_phone',
             'food_type', 'ai_category', 'final_category', 'ai_comment',
+            'storage_requirement', 'safe_window_hours', 'estimated_portions',
             'points_reward', 'points_awarded',
             'latitude', 'longitude', 'address', 'status',
             'accepted_at', 'picked_up_at', 'delivered_at',
+            'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
             'created_at', 'updated_at',
         ]
         read_only_fields = [
             'id', 'donor', 'donor_detail', 'volunteer_detail', 'dropoff_point_detail',
             'photo', 'photos', 'ai_category', 'points_reward', 'points_awarded',
-            'accepted_at', 'picked_up_at', 'delivered_at', 'created_at', 'updated_at',
+            'storage_requirement', 'safe_window_hours', 'estimated_portions',
+            'accepted_at', 'picked_up_at', 'delivered_at',
+            'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
+            'created_at', 'updated_at',
         ]
 
     def update(self, instance, validated_data):
@@ -222,6 +227,8 @@ class AdminConsoleOrganizationSerializer(serializers.ModelSerializer):
 
 
 class AdminConsoleUserSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(required=False)
+    password = serializers.CharField(write_only=True, required=False, min_length=8)
     organization_name = serializers.CharField(source='organization.name', read_only=True, default='')
     telegram_connected = serializers.SerializerMethodField()
     deliveries_count = serializers.IntegerField(read_only=True, default=0)
@@ -233,14 +240,14 @@ class AdminConsoleUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'id', 'email', 'full_name', 'phone', 'role',
+            'id', 'email', 'password', 'full_name', 'phone', 'role',
             'organization', 'organization_name',
             'points_balance', 'points_delta', 'points_reason', 'recent_adjustments',
             'is_verified', 'is_active', 'is_email_verified', 'is_staff',
             'telegram_connected', 'deliveries_count', 'donated_count', 'created_at',
         ]
         read_only_fields = [
-            'id', 'email', 'organization_name', 'is_staff',
+            'id', 'organization_name', 'is_staff',
             'telegram_connected', 'deliveries_count', 'donated_count',
             'recent_adjustments', 'created_at',
         ]
@@ -258,6 +265,18 @@ class AdminConsoleUserSerializer(serializers.ModelSerializer):
         return PointsAdjustmentSerializer(rows, many=True).data
 
     def validate(self, attrs):
+        if self.instance is None:
+            email = (attrs.get('email') or '').strip().lower()
+            if not email:
+                raise serializers.ValidationError({'email': 'Укажите email пользователя.'})
+            if User.objects.filter(email__iexact=email).exists():
+                raise serializers.ValidationError({'email': 'Пользователь с таким email уже существует.'})
+            attrs['email'] = email
+            if not attrs.get('password'):
+                raise serializers.ValidationError({'password': 'Укажите пароль (минимум 8 символов).'})
+            return attrs
+
+        attrs.pop('email', None)
         request = self.context.get('request')
         actor = getattr(request, 'user', None)
         if self.instance and actor and self.instance.pk == actor.pk:
@@ -278,7 +297,20 @@ class AdminConsoleUserSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'points_reason': 'Укажите причину корректировки баллов.'})
         return attrs
 
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        validated_data.pop('points_delta', None)
+        validated_data.pop('points_reason', None)
+        role = validated_data.get('role', User.Role.DONOR)
+        validated_data.setdefault('is_email_verified', True)
+        validated_data.setdefault('is_active', True)
+        validated_data.setdefault('is_verified', role != User.Role.DONOR)
+        if role == User.Role.ADMIN:
+            validated_data['is_staff'] = True
+        return User.objects.create_user(password=password, **validated_data)
+
     def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
         delta = validated_data.pop('points_delta', None)
         target_balance = validated_data.pop('points_balance', None)
         reason = (validated_data.pop('points_reason', '') or '').strip()
@@ -316,6 +348,8 @@ class AdminConsoleUserSerializer(serializers.ModelSerializer):
 
             for attr, value in validated_data.items():
                 setattr(user, attr, value)
+            if password:
+                user.set_password(password)
             user.save()
             return user
 
@@ -428,15 +462,17 @@ class AdminConsoleOverviewView(APIView):
         co2_prevented_kg = round(saved_edible_kg * 2.5, 2)
 
         role_counts = {row['role']: row['count'] for row in User.objects.values('role').annotate(count=Count('id'))}
+        business_count = role_counts.get('business', 0)
         users_by_role = {
             'donor': role_counts.get('donor', 0),
             'volunteer': role_counts.get('volunteer', 0),
             'manager': role_counts.get('manager', 0),
-            'b2b': role_counts.get('business', 0),
+            'business': business_count,
+            'b2b': business_count,
             'farmer': role_counts.get('farmer', 0),
             'admin': role_counts.get('admin', 0),
         }
-        users_total = sum(users_by_role.values())
+        users_total = sum(role_counts.values())
 
         status_counts = {row['status']: row['count'] for row in FoodRequest.objects.values('status').annotate(count=Count('id'))}
         requests_total = sum(status_counts.values())
@@ -481,7 +517,7 @@ class AdminConsoleOverviewView(APIView):
             for v in top_volunteers_qs
         ]
 
-        logs_qs = NotificationLog.objects.select_related('user', 'food_request').order_by('-created_at')[:10]
+        logs_qs = NotificationLog.objects.select_related('user', 'food_request').order_by('-created_at')[:15]
         recent_notifications = [
             {
                 'id': log.pk,
@@ -599,7 +635,7 @@ class AdminConsoleUserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminConsole]
     serializer_class = AdminConsoleUserSerializer
     pagination_class = AdminConsolePagination
-    http_method_names = ['get', 'patch', 'head', 'options']
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
 
     def get_queryset(self):
         qs = (

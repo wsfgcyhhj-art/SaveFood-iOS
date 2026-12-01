@@ -265,6 +265,112 @@ class RequestPermissionsTests(APITestCase):
         self.assertIn('https://2gis.kg/bishkek/geo/74.569800,42.874600', log.text)
         self.assertIn('https://www.openstreetmap.org/?mlat=42.874600&mlon=74.569800', log.text)
 
+    def test_delivery_antifraud_photo_and_gps_haversine_verification(self):
+        point = DropoffPoint.objects.create(
+            name='Приют Центр', type='EDIBLE', address='Бишкек, Чуй',
+            latitude='42.876200', longitude='74.590300',
+        )
+        self.client.force_authenticate(self.volunteer)
+        self.assertEqual(self.client.patch(self.url + 'accept/').status_code, 200)
+        self.assertEqual(self.client.patch(self.url + 'pickup/').status_code, 200)
+
+        # Partial GPS coordinates must fail validation
+        bad_gps = self.client.patch(self.url + 'deliver/', {'dropoff_point_id': point.pk, 'delivery_lat': '42.876200'})
+        self.assertEqual(bad_gps.status_code, 400)
+
+        # Nearby GPS (<= 500m) + compressed delivery photo -> gps_verified=True
+        image = io.BytesIO()
+        Image.new('RGB', (12, 12), color=(22, 163, 74)).save(image, 'JPEG')
+        ok_resp = self.client.patch(
+            self.url + 'deliver/',
+            {
+                'dropoff_point_id': point.pk,
+                'delivery_lat': '42.876400',
+                'delivery_lng': '74.590400',
+                'delivery_photo': SimpleUploadedFile('proof.jpg', image.getvalue(), content_type='image/jpeg'),
+            },
+            format='multipart',
+        )
+        self.assertEqual(ok_resp.status_code, 200, ok_resp.data)
+        self.assertTrue(ok_resp.data['gps_verified'])
+        self.assertIsNotNone(ok_resp.data['delivery_distance_m'])
+        self.assertLessEqual(ok_resp.data['delivery_distance_m'], 500)
+        self.assertTrue(ok_resp.data['delivery_photo'])
+
+        # Far GPS (> 500m) -> delivered, but gps_verified=False and distance recorded for admin moderation
+        far_food = FoodRequest.objects.create(
+            donor=self.donor, volunteer=self.volunteer, status='PICKED_UP',
+            description='Хлеб', weight_kg=2, latitude=42.87, longitude=74.59, address='Бишкек',
+        )
+        far_resp = self.client.patch(
+            f'/api/v1/requests/{far_food.pk}/deliver/',
+            {'dropoff_point_id': point.pk, 'delivery_lat': '42.810000', 'delivery_lng': '74.500000'},
+            format='json',
+        )
+        self.assertEqual(far_resp.status_code, 200, far_resp.data)
+        self.assertFalse(far_resp.data['gps_verified'])
+        self.assertGreater(far_resp.data['delivery_distance_m'], 500)
+
+    def test_gemini_food_safety_audit_fields_in_analyze_fallback_and_saved_request(self):
+        self.client.force_authenticate(self.donor)
+
+        # Fallback: hot meal -> FRIDGE, 3h, ~8 portions for 3kg
+        fb = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий горячий плов', 'weight_kg': '3.00'})
+        self.assertEqual(fb.status_code, 200)
+        self.assertEqual(fb.data['storage_requirement'], 'FRIDGE')
+        self.assertEqual(fb.data['safe_window_hours'], 3)
+        self.assertEqual(fb.data['estimated_portions'], 8)
+
+        # Gemini response with explicit food safety fields
+        image = io.BytesIO()
+        Image.new('RGB', (4, 4)).save(image, 'PNG')
+        response = Mock()
+        response.json.return_value = {'candidates': [{'content': {'parts': [{'text': (
+            '{"is_food":true,"photo_matches_description":true,"food_type":"Свежая выпечка",'
+            '"ai_category":"EDIBLE","ai_comment":"Свежие булочки на подносе.",'
+            '"storage_requirement":"ROOM_TEMP","safe_window_hours":24,"estimated_portions":10,"points_reward":120}'
+        )}]}}]}
+        with override_settings(GEMINI_API_KEY='test-key'):
+            with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
+                g = self.client.post(
+                    '/api/v1/ai/analyze-food/',
+                    {
+                        'description': 'Свежие булочки',
+                        'weight_kg': '4.00',
+                        'photo': SimpleUploadedFile('buns.png', image.getvalue(), content_type='image/png'),
+                    },
+                    format='multipart',
+                )
+                self.assertEqual(g.status_code, 200, g.data)
+                self.assertEqual(g.data['source'], 'gemini')
+                self.assertEqual(g.data['storage_requirement'], 'ROOM_TEMP')
+                self.assertEqual(g.data['safe_window_hours'], 24)
+                self.assertEqual(g.data['estimated_portions'], 10)
+                sys_prompt = post.call_args.kwargs['json']['system_instruction']['parts'][0]['text']
+                self.assertIn('storage_requirement', sys_prompt)
+                self.assertIn('safe_window_hours', sys_prompt)
+                self.assertIn('estimated_portions', sys_prompt)
+
+                # Saved request persists those safety fields
+                created = self.client.post(
+                    '/api/v1/requests/',
+                    {
+                        'title': 'Свежие булочки',
+                        'description': 'Свежие булочки',
+                        'weight_kg': '4.00',
+                        'latitude': '42.874600',
+                        'longitude': '74.569800',
+                        'address': 'Бишкек, Чуй 1',
+                        'contact_phone': '+996 555 222 333',
+                        'photo': SimpleUploadedFile('buns2.png', image.getvalue(), content_type='image/png'),
+                    },
+                    format='multipart',
+                )
+                self.assertEqual(created.status_code, 201, created.data)
+                self.assertEqual(created.data['storage_requirement'], 'ROOM_TEMP')
+                self.assertEqual(created.data['safe_window_hours'], 24)
+                self.assertEqual(created.data['estimated_portions'], 10)
+
 
 class ConcurrentRewardsTests(TransactionTestCase):
     def test_concurrent_redeem_never_overdraws_or_duplicates_stock(self):

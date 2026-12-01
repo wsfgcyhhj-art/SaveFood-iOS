@@ -12,7 +12,7 @@ export const nativeState = {
 
 let splashDismissed = false;
 
-export function haptic(ms = 12) {
+export function haptic(ms = 10) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(ms);
@@ -28,7 +28,7 @@ export function dismissSplash() {
   const el = document.querySelector('#app-splash');
   if (!el) return;
   el.classList.add('is-hiding');
-  setTimeout(() => el.remove(), 420);
+  setTimeout(() => el.remove(), 370);
 }
 
 export function initNativeShell(onStateChange) {

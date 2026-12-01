@@ -5,8 +5,8 @@ from rest_framework import serializers
 
 from apps.users.serializers import UserShortInfoSerializer
 from apps.dropoff_points.serializers import DropoffPointSerializer
-from .models import FoodRequest, FoodRequestPhoto, SuitabilityCategory
-from .ai_service import analyze_food_with_gemini, calculate_points_reward
+from .models import FoodRequest, FoodRequestPhoto, SuitabilityCategory, StorageRequirement
+from .ai_service import analyze_food_with_gemini, calculate_points_reward, estimate_portions
 
 AI_CATEGORY_CHOICES = [*SuitabilityCategory.choices, ('NOT_FOOD', 'Не является едой')]
 PHONE_ALLOWED_RE = re.compile(r'^[+\d\s\-()]+$')
@@ -41,6 +41,9 @@ class FoodAnalyzeOutputSerializer(serializers.Serializer):
     food_type = serializers.CharField()
     ai_category = serializers.ChoiceField(choices=AI_CATEGORY_CHOICES)
     ai_comment = serializers.CharField()
+    storage_requirement = serializers.ChoiceField(choices=StorageRequirement.choices)
+    safe_window_hours = serializers.IntegerField()
+    estimated_portions = serializers.IntegerField()
     points_reward = serializers.IntegerField()
     source = serializers.CharField()
 
@@ -71,15 +74,19 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             'title', 'description', 'weight_kg', 'portions',
             'expiry_info', 'storage_conditions', 'pickup_time_window', 'contact_phone',
             'food_type', 'ai_category', 'final_category', 'ai_comment',
+            'storage_requirement', 'safe_window_hours', 'estimated_portions',
             'points_reward', 'points_awarded',
             'latitude', 'longitude', 'lat', 'lng', 'address',
             'status', 'accepted_at', 'picked_up_at', 'delivered_at',
+            'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
             'created_at', 'updated_at',
         ]
         read_only_fields = [
             'id', 'donor', 'donor_detail', 'volunteer', 'volunteer_detail',
             'dropoff_point_detail', 'points_awarded', 'lat', 'lng',
             'status', 'accepted_at', 'picked_up_at', 'delivered_at',
+            'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
+            'storage_requirement', 'safe_window_hours', 'estimated_portions',
             'points_reward', 'food_type', 'ai_category', 'ai_comment', 'final_category', 'dropoff_point',
             'created_at', 'updated_at',
         ]
@@ -106,11 +113,16 @@ class FoodRequestSerializer(serializers.ModelSerializer):
                     'detail': 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.',
                     'photo': result.get('ai_comment') or 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.',
                 })
-            attrs.update({k: result[k] for k in ('food_type', 'ai_category', 'ai_comment')})
+            attrs.update({
+                k: result[k]
+                for k in ('food_type', 'ai_category', 'ai_comment', 'storage_requirement', 'safe_window_hours', 'estimated_portions')
+            })
             attrs['final_category'] = result['ai_category']
         category = attrs.get('final_category', getattr(self.instance, 'final_category', SuitabilityCategory.EDIBLE))
         weight = attrs.get('weight_kg', getattr(self.instance, 'weight_kg', 1))
         attrs['points_reward'] = calculate_points_reward(category, float(weight))
+        if 'weight_kg' in attrs and 'estimated_portions' not in attrs:
+            attrs['estimated_portions'] = estimate_portions(category, float(weight))
         return attrs
 
     def create(self, validated_data):
@@ -140,3 +152,28 @@ class FoodRequestDeliverSerializer(serializers.Serializer):
         allow_null=True,
         help_text='ID точки приёма, куда была доставлена еда',
     )
+    delivery_photo = serializers.ImageField(
+        required=False,
+        allow_null=True,
+        help_text='Фото подтверждения передачи еды на точке приёма',
+    )
+    delivery_lat = serializers.DecimalField(
+        max_digits=9, decimal_places=6, min_value=-90, max_value=90, required=False, allow_null=True,
+    )
+    delivery_lng = serializers.DecimalField(
+        max_digits=9, decimal_places=6, min_value=-180, max_value=180, required=False, allow_null=True,
+    )
+
+    def to_internal_value(self, data):
+        mutable = data.copy() if hasattr(data, 'copy') else dict(data)
+        for key in ('dropoff_point_id', 'delivery_lat', 'delivery_lng'):
+            if mutable.get(key) == '':
+                mutable[key] = None
+        return super().to_internal_value(mutable)
+
+    def validate(self, attrs):
+        lat = attrs.get('delivery_lat')
+        lng = attrs.get('delivery_lng')
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError('Передайте одновременно delivery_lat и delivery_lng.')
+        return attrs

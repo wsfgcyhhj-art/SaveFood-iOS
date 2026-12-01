@@ -22,6 +22,12 @@ class FoodRequestStatus(models.TextChoices):
     CANCELLED = 'CANCELLED', 'Отменена'
 
 
+class StorageRequirement(models.TextChoices):
+    ROOM_TEMP = 'ROOM_TEMP', 'Хранение при комнатной температуре'
+    FRIDGE = 'FRIDGE', 'Требуется холодильник +2…+6°C'
+    FREEZER = 'FREEZER', 'Заморозка'
+
+
 class FoodRequest(TimeStampedModel):
     donor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -73,6 +79,20 @@ class FoodRequest(TimeStampedModel):
         verbose_name='Итоговая категория пригодности',
     )
     ai_comment = models.TextField(blank=True, verbose_name='Комментарий-обоснование ИИ')
+    storage_requirement = models.CharField(
+        max_length=20,
+        choices=StorageRequirement.choices,
+        default=StorageRequirement.ROOM_TEMP,
+        verbose_name='Режим хранения (ИИ)',
+    )
+    safe_window_hours = models.PositiveSmallIntegerField(
+        default=6,
+        verbose_name='Безопасное окно забора (ч)',
+    )
+    estimated_portions = models.PositiveIntegerField(
+        default=0,
+        verbose_name='Оценка порций (ИИ)',
+    )
     points_reward = models.PositiveIntegerField(default=50, verbose_name='Награда в баллах')
     points_awarded = models.BooleanField(default=False, verbose_name='Баллы начислены')
     latitude = models.DecimalField(max_digits=9, decimal_places=6, verbose_name='Широта')
@@ -87,6 +107,22 @@ class FoodRequest(TimeStampedModel):
     accepted_at = models.DateTimeField(null=True, blank=True, verbose_name='Время принятия')
     picked_up_at = models.DateTimeField(null=True, blank=True, verbose_name='Время забора')
     delivered_at = models.DateTimeField(null=True, blank=True, verbose_name='Время доставки')
+    delivery_photo = models.ImageField(
+        upload_to='requests/deliveries/',
+        null=True,
+        blank=True,
+        verbose_name='Фото подтверждения доставки',
+    )
+    delivery_lat = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True, verbose_name='Широта при доставке',
+    )
+    delivery_lng = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True, verbose_name='Долгота при доставке',
+    )
+    delivery_distance_m = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name='Дистанция до точки приёма (м)',
+    )
+    gps_verified = models.BooleanField(default=False, verbose_name='GPS подтверждён (≤ 500 м)')
 
     def save(self, *args, **kwargs):
         if not self.final_category and self.ai_category:

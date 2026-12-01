@@ -8,3 +8,53 @@ body{font-variant-numeric:tabular-nums;background:#F5F8F6}.card{border:1px solid
 .phone-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:12px;background:#DCFCE7;color:#15803D;font-weight:700;width:max-content;max-width:100%}.phone-link:hover{background:#BBF7D0}
 .detail-meta{display:flex;flex-direction:column;gap:8px}.detail-meta-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #E2ECE6}.detail-meta-row:last-child{border-bottom:0}.detail-meta-row span{color:#52665A}.detail-meta-row strong{text-align:right;overflow-wrap:anywhere}
 .detail-links{display:flex;flex-wrap:wrap;gap:12px}.notification-list p{white-space:pre-line}
+
+/* AI Food Safety Audit Strip */
+.ai-safety-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
+.ai-safety-item{padding:10px 12px;border-radius:14px;background:#F5F8F6;border:1px solid #E2ECE6;display:flex;flex-direction:column;gap:3px}
+.ai-safety-item span{font-size:11px;font-weight:700;color:#52665A;text-transform:uppercase;letter-spacing:.3px}
+.ai-safety-item strong{font-size:13px;line-height:18px;color:#0F1F17;font-variant-numeric:tabular-nums}
+.ai-safety-item--warn{background:#FEF3C7;border-color:#F59E0B}
+.ai-safety-item--blue{background:#E0F2FE;border-color:#0284C7}
+@media(max-width:480px){.ai-safety-strip{grid-template-columns:1fr}}
+
+/* Delivery Antifraud Card */
+.antifraud-card{border:1.5px solid #BBF7D0;background:linear-gradient(180deg,#F3FBF6,#FFFFFF)}
+.upload--compact{height:112px;padding:12px}
+.delivery-proof-preview{width:100%;max-height:180px;object-fit:cover;border-radius:14px;border:1px solid #E2ECE6}
+.gps-pill-ok{background:#DCFCE7;color:#15803D}
+.gps-pill-warn{background:#FEF3C7;color:#92400E}
+
+/* B2B Quick Box (Too Good To Go) & Winnow Savings */
+.quick-box-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.quick-box-btn{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border-radius:16px;border:1.5px solid #E2ECE6;background:#F5F8F6;color:#0F1F17;text-align:left;transition:border-color .15s,background .15s,transform .15s;user-select:none;-webkit-user-select:none}
+.quick-box-btn:hover{border-color:#16A34A;background:#DCFCE7}
+.quick-box-btn:active{transform:scale(.98)}
+.quick-box-btn strong{font-size:13px;line-height:18px}
+.quick-box-btn span{font-size:11px;color:#52665A;font-weight:600}
+.quick-box-btn--amber:hover{border-color:#F59E0B;background:#FEF3C7}
+@media(max-width:600px){.quick-box-grid{grid-template-columns:1fr}}
+
+.winnow-card{background:linear-gradient(135deg,#0F1F17 0%,#143524 100%);color:#FFFFFF;border-color:#18452E}
+.winnow-card h3,.winnow-card strong{color:#FFFFFF}
+.winnow-card .caption,.winnow-card p{color:rgba(220,252,231,.82)}
+.winnow-total{font-size:34px;line-height:40px;font-weight:800;letter-spacing:-.8px;color:#86EFAC;font-variant-numeric:tabular-nums}
+.winnow-metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.winnow-metric{padding:12px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:4px}
+.winnow-breakdown{display:flex;flex-direction:column;gap:8px}
+.winnow-bar-row{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.winnow-bar-track{height:7px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+.winnow-bar-fill{height:100%;border-radius:999px;background:#4ADE80}
+
+/* OLIO Volunteer Patronage */
+.patronage-list{display:flex;flex-direction:column;gap:8px}
+.patronage-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:14px;background:#F5F8F6;border:1px solid #E2ECE6}
+.patronage-row .button{width:auto;min-height:36px;height:36px;padding:0 12px;font-size:12px;flex-shrink:0}
+.patronage-chips{display:flex;flex-wrap:wrap;gap:8px}
+.patronage-chip{border:1.5px solid #E2ECE6;background:#FFFFFF;color:#0F1F17;border-radius:999px;min-height:36px;padding:6px 12px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;user-select:none;-webkit-user-select:none}
+.patronage-chip.active{background:#DCFCE7;border-color:#16A34A;color:#15803D}
+
+/* Instagram Stories 1080x1920 Modal */
+.story-modal-panel{max-width:440px;gap:12px}
+.story-preview-frame{width:100%;max-width:250px;aspect-ratio:9/16;align-self:center;border-radius:20px;overflow:hidden;border:2px solid #E2ECE6;box-shadow:0 14px 40px rgba(15,31,23,.18);background:#0F1F17}
+.story-preview-frame img{display:block;width:100%;height:100%;object-fit:cover}

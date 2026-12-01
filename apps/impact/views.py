@@ -19,10 +19,12 @@ from drf_spectacular.types import OpenApiTypes
 from apps.dropoff_points.models import DropoffPoint
 from apps.requests.models import FoodRequest
 from apps.requests.serializers import FoodRequestSerializer
-from .models import Badge, UserBadge, NotificationLog, BusinessProfile, FarmerProfile, FarmerReceipt, POSSync
+from .models import Badge, UserBadge, NotificationLog, BusinessProfile, FarmerProfile, FarmerReceipt, POSSync, VolunteerPatronage
 from .serializers import (BusinessSerializer, BatchSerializer, POSInputSerializer,
-                          FarmerSerializer, ReceiveSerializer, POSOutputSerializer)
-from .services import award_badges, key_hash, new_pos_key, create_batch, notify
+                          FarmerSerializer, ReceiveSerializer, POSOutputSerializer,
+                          QuickBoxSerializer, PatronageToggleSerializer)
+from .services import (award_badges, key_hash, new_pos_key, create_batch, notify,
+                       B2B_QUICK_BOX_PRESETS, BISHKEK_DISTRICTS)
 from .authentication import POSKeyAuthentication
 
 User = get_user_model()
@@ -171,6 +173,23 @@ class BusinessViewSet(viewsets.GenericViewSet):
             return Response({'revoked': True})
         return Response({'key': new_pos_key(profile), 'hint': profile.pos_key_hint})
 
+    @extend_schema(request=QuickBoxSerializer, responses={201: FoodRequestSerializer})
+    @action(detail=False, methods=['post'], url_path='quick-box')
+    @transaction.atomic
+    def quick_box(self, request):
+        profile = self.profile()
+        s = QuickBoxSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        preset = dict(B2B_QUICK_BOX_PRESETS[s.validated_data['preset']])
+        preset.update(
+            address=profile.address,
+            latitude=profile.latitude,
+            longitude=profile.longitude,
+            pickup_time_window=f'{profile.pickup_time:%H:%M} (Бишкек · Бокс конца смены)',
+        )
+        food = create_batch(request.user, preset)
+        return Response(FoodRequestSerializer(food, context={'request': request}).data, status=201)
+
     @extend_schema(responses={200: OpenApiTypes.OBJECT})
     @action(detail=False, methods=['get'])
     def analytics(self, request):
@@ -178,10 +197,41 @@ class BusinessViewSet(viewsets.GenericViewSet):
         foods = FoodRequest.objects.filter(donor=request.user, status__in=['PICKED_UP', 'DELIVERED'])
         saved = foods.filter(final_category='EDIBLE').aggregate(n=Sum('weight_kg'))['n'] or Decimal(0)
         recycled = foods.filter(final_category='RECYCLING').aggregate(n=Sum('weight_kg'))['n'] or Decimal(0)
-        return Response({'name': profile.name, 'saved_kg': saved, 'recycled_kg': recycled,
-            'co2_kg': saved*Decimal('2.5'), 'co2_factor': '2.5 кг CO₂/кг; демонстрационная оценка',
-            'shipments': foods.count(), 'issued_on': timezone.localdate(),
-            'certificate_id': f'SF-ESG-{profile.pk}-{timezone.localdate():%Y%m%d}'})
+        all_non_cancelled = FoodRequest.objects.filter(donor=request.user).exclude(status='CANCELLED')
+        food_value_saved_kgs = int(round(float(saved) * 380))
+        waste_disposal_saved_kgs = int(round(float(saved + recycled) * 18))
+        total_savings_kgs = food_value_saved_kgs + waste_disposal_saved_kgs
+        kind_labels = {
+            'hot_meals': 'Горячие блюда',
+            'bakery': 'Выпечка и десерты',
+            'salads': 'Салаты и закуски',
+            'ingredients': 'Продукты и ингредиенты',
+            'recycling': 'Органика для фермы',
+        }
+        breakdown_rows = {}
+        for row in all_non_cancelled.values('food_type', 'final_category').annotate(kg=Sum('weight_kg')):
+            raw_key = row['food_type'] if row['food_type'] in kind_labels else ('recycling' if row['final_category'] == 'RECYCLING' else 'hot_meals')
+            kg_val = float(row['kg'] or 0)
+            entry = breakdown_rows.setdefault(raw_key, {'key': raw_key, 'label': kind_labels[raw_key], 'kg': 0.0, 'value_kgs': 0})
+            entry['kg'] = round(entry['kg'] + kg_val, 2)
+            rate = 18 if raw_key == 'recycling' else 398
+            entry['value_kgs'] = int(round(entry['kg'] * rate))
+        category_breakdown = sorted(breakdown_rows.values(), key=lambda x: -x['kg'])
+        return Response({
+            'name': profile.name,
+            'saved_kg': saved,
+            'recycled_kg': recycled,
+            'co2_kg': saved * Decimal('2.5'),
+            'co2_factor': '2.5 кг CO₂/кг; демонстрационная оценка',
+            'shipments': foods.count(),
+            'issued_on': timezone.localdate(),
+            'certificate_id': f'SF-ESG-{profile.pk}-{timezone.localdate():%Y%m%d}',
+            'food_value_saved_kgs': food_value_saved_kgs,
+            'waste_disposal_saved_kgs': waste_disposal_saved_kgs,
+            'total_savings_kgs': total_savings_kgs,
+            'savings_formula': '380 сом/кг стоимости продуктов + 18 сом/кг экономии на вывозе ТБО',
+            'category_breakdown': category_breakdown,
+        })
 
 
 @extend_schema(tags=['POS & Mobile Integration'])
@@ -292,3 +342,72 @@ class FarmerViewSet(viewsets.GenericViewSet):
         food.dropoff_point, food.status, food.delivered_at = profile.point, 'DELIVERED', timezone.now()
         food.save(update_fields=['dropoff_point', 'status', 'delivered_at', 'updated_at'])
         return Response(FoodRequestSerializer(food, context={'request': request}).data)
+
+
+class VolunteerPatronageView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _ensure_allowed(self, user):
+        if user.role not in ('volunteer', 'admin') and not user.is_superuser:
+            raise PermissionDenied('Шефство доступно волонтёрам и администраторам.')
+
+    def _payload(self, user):
+        biz_ids = set(
+            VolunteerPatronage.objects.filter(user=user, business__isnull=False).values_list('business_id', flat=True)
+        )
+        districts_sub = set(
+            VolunteerPatronage.objects.filter(user=user).exclude(district='').values_list('district', flat=True)
+        )
+        businesses = [
+            {
+                'id': b.pk,
+                'name': b.name,
+                'address': b.address,
+                'pickup_time': f'{b.pickup_time:%H:%M}',
+                'subscribed': b.pk in biz_ids,
+            }
+            for b in BusinessProfile.objects.order_by('name')
+        ]
+        districts = [
+            {'name': name, 'subscribed': name in districts_sub}
+            for name, _ in BISHKEK_DISTRICTS
+        ]
+        return {'businesses': businesses, 'districts': districts}
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        self._ensure_allowed(request.user)
+        return Response(self._payload(request.user))
+
+    @extend_schema(request=PatronageToggleSerializer, responses={200: OpenApiTypes.OBJECT})
+    @transaction.atomic
+    def post(self, request):
+        self._ensure_allowed(request.user)
+        s = PatronageToggleSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        biz_id = s.validated_data.get('business_id')
+        district = s.validated_data.get('district')
+        desired = s.validated_data.get('subscribed')
+
+        if biz_id:
+            biz = BusinessProfile.objects.filter(pk=biz_id).first()
+            if not biz:
+                raise serializers.ValidationError({'business_id': 'Заведение не найдено.'})
+            existing = VolunteerPatronage.objects.filter(user=request.user, business=biz).first()
+            should_subscribe = (not existing) if desired is None else desired
+            if should_subscribe and not existing:
+                VolunteerPatronage.objects.create(user=request.user, business=biz)
+            elif not should_subscribe and existing:
+                existing.delete()
+        else:
+            valid_names = {name for name, _ in BISHKEK_DISTRICTS}
+            if district not in valid_names:
+                raise serializers.ValidationError({'district': 'Неизвестный район Бишкека.'})
+            existing = VolunteerPatronage.objects.filter(user=request.user, district=district).first()
+            should_subscribe = (not existing) if desired is None else desired
+            if should_subscribe and not existing:
+                VolunteerPatronage.objects.create(user=request.user, district=district)
+            elif not should_subscribe and existing:
+                existing.delete()
+
+        return Response(self._payload(request.user))

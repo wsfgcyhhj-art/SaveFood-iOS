@@ -1,3 +1,5 @@
+import math
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -22,6 +24,17 @@ from .serializers import (
 )
 from .filters import FoodRequestFilter
 from .ai_service import analyze_food_with_gemini, calculate_points_reward
+
+GPS_VERIFIED_RADIUS_M = 500
+
+
+def haversine_distance_m(lat1, lng1, lat2, lng2) -> int:
+    radius_m = 6371000.0
+    phi1, phi2 = math.radians(float(lat1)), math.radians(float(lat2))
+    dphi = math.radians(float(lat2) - float(lat1))
+    dlmb = math.radians(float(lng2) - float(lng1))
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlmb / 2) ** 2
+    return int(round(2 * radius_m * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))))
 
 
 class FoodAnalyzeAPIView(APIView):
@@ -194,6 +207,7 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 })
 
             dropoff_point_id = input_serializer.validated_data.get('dropoff_point_id')
+            target_point = food_request.dropoff_point
             if dropoff_point_id:
                 point = DropoffPoint.objects.filter(
                     pk=dropoff_point_id, is_active=True, type=food_request.final_category,
@@ -203,10 +217,32 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 if hasattr(point, 'farmer_profile'):
                     raise serializers.ValidationError('Приёмку на ферме подтверждает владелец в кабинете фермера.')
                 food_request.dropoff_point = point
+                target_point = point
+
+            delivery_photo = input_serializer.validated_data.get('delivery_photo')
+            if delivery_photo is not None:
+                food_request.delivery_photo = delivery_photo
+
+            delivery_lat = input_serializer.validated_data.get('delivery_lat')
+            delivery_lng = input_serializer.validated_data.get('delivery_lng')
+            if delivery_lat is not None and delivery_lng is not None:
+                food_request.delivery_lat = delivery_lat
+                food_request.delivery_lng = delivery_lng
+                if target_point and target_point.latitude is not None and target_point.longitude is not None:
+                    dist_m = haversine_distance_m(delivery_lat, delivery_lng, target_point.latitude, target_point.longitude)
+                    food_request.delivery_distance_m = dist_m
+                    food_request.gps_verified = dist_m <= GPS_VERIFIED_RADIUS_M
+                else:
+                    food_request.delivery_distance_m = None
+                    food_request.gps_verified = False
 
             food_request.status = FoodRequestStatus.DELIVERED
             food_request.delivered_at = timezone.now()
-            food_request.save(update_fields=['dropoff_point', 'status', 'delivered_at', 'updated_at'])
+            food_request.save(update_fields=[
+                'dropoff_point', 'status', 'delivered_at',
+                'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
+                'updated_at',
+            ])
 
         food_request.refresh_from_db()
         return Response(self.get_serializer(food_request).data)

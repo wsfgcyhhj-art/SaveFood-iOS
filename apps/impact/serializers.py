@@ -52,3 +52,21 @@ class ReceiveSerializer(serializers.Serializer):
 class POSOutputSerializer(serializers.Serializer):
     request_ids = serializers.ListField(child=serializers.IntegerField())
     replayed = serializers.BooleanField()
+
+
+class QuickBoxSerializer(serializers.Serializer):
+    preset = serializers.ChoiceField(choices=['bakery_box', 'hot_meals_box', 'farm_prep_box'])
+
+
+class PatronageToggleSerializer(serializers.Serializer):
+    business_id = serializers.IntegerField(required=False, allow_null=True)
+    district = serializers.CharField(max_length=80, required=False, allow_blank=True)
+    subscribed = serializers.BooleanField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        biz = attrs.get('business_id')
+        dist = (attrs.get('district') or '').strip()
+        if bool(biz) == bool(dist):
+            raise serializers.ValidationError('Укажите либо business_id, либо district.')
+        attrs['district'] = dist
+        return attrs
