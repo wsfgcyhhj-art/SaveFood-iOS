@@ -1,5 +1,5 @@
 const ICONS = {};
-const ICON_NAMES = ['leaf','heart','arrow-left','camera','sparkles','map-pin','house','plus','clipboard-list','gift','map','route','user','search','recycle','check','clock','users','shield-check','coffee','shopping-bag','monitor','x','chevron-right','menu','log-out','upload','arrow-right','mail','phone','loader-circle','package','circle-check','navigation','wheat','truck','settings','lock-keyhole','ticket','check-check'];
+const ICON_NAMES = ['leaf','heart','arrow-left','camera','sparkles','map-pin','house','plus','clipboard-list','gift','map','route','user','search','recycle','check','clock','users','shield-check','coffee','shopping-bag','monitor','x','chevron-right','menu','log-out','upload','download','smartphone','arrow-right','mail','phone','loader-circle','package','circle-check','navigation','wheat','truck','settings','lock-keyhole','ticket','check-check'];
 const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (name,size='') => `<span class="icon ${size}" data-icon="${name}" aria-hidden="true">${ICONS[name]||''}</span>`;
 const button = (label,action,kind='',ic='',extra='') => `<button type="button" class="button ${kind}" data-component="Button/${kind||'Primary'}" data-action="${action}" ${extra}>${ic?icon(ic):''}<span>${esc(label)}</span></button>`;

@@ -13,8 +13,8 @@ class DropoffPointSerializer(serializers.ModelSerializer):
     class Meta:
         model = DropoffPoint
         fields = [
-            'id', 'name', 'type', 'address',
-            'latitude', 'longitude', 'lat', 'lng',
+            'id', 'name', 'type', 'facility_kind', 'address',
+            'latitude', 'longitude', 'lat', 'lng', 'daily_limit_kg',
             'contact_phone', 'working_hours', 'is_active', 'is_farmer_point',
             'created_at', 'updated_at',
         ]

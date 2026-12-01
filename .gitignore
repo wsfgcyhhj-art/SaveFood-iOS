@@ -20,6 +20,11 @@ static/
 .ruff_cache/
 node_modules/
 frontend/build/
+frontend/dist/
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/local.properties
 frontend/test-results/
 frontend/playwright-report/
 celerybeat-schedule

@@ -16,6 +16,7 @@ class Organization(TimeStampedModel):
         verbose_name='Менеджер организации',
     )
     is_active = models.BooleanField(default=True, verbose_name='Активна')
+    is_verified = models.BooleanField(default=True, verbose_name='Верифицирована')
 
     def __str__(self):
         return self.name

@@ -75,3 +75,29 @@ class FarmerReceipt(TimeStampedModel):
     food_request = models.OneToOneField('requests.FoodRequest', on_delete=models.CASCADE)
     fraction = models.CharField(max_length=20)
     weight_kg = models.DecimalField(max_digits=7, decimal_places=2)
+
+
+class PointsAdjustment(TimeStampedModel):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='points_adjustments',
+        verbose_name='Пользователь',
+    )
+    admin = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='issued_points_adjustments',
+        verbose_name='Администратор',
+    )
+    delta = models.IntegerField(verbose_name='Изменение баллов')
+    balance_before = models.PositiveIntegerField(verbose_name='Баланс до')
+    balance_after = models.PositiveIntegerField(verbose_name='Баланс после')
+    reason = models.CharField(max_length=255, verbose_name='Причина корректировки')
+
+    class Meta:
+        verbose_name = 'Корректировка баллов'
+        verbose_name_plural = 'Корректировки баллов'
+        ordering = ['-created_at']

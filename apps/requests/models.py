@@ -8,11 +8,18 @@ class SuitabilityCategory(models.TextChoices):
     RECYCLING = 'RECYCLING', 'На переработку (компост / корм животным)'
 
 
+REQUEST_CATEGORY_CHOICES = [
+    *SuitabilityCategory.choices,
+    ('NOT_FOOD', 'Не является едой'),
+]
+
+
 class FoodRequestStatus(models.TextChoices):
     CREATED = 'CREATED', 'Создана'
     ACCEPTED = 'ACCEPTED', 'Принята волонтёром'
     PICKED_UP = 'PICKED_UP', 'Забрана'
     DELIVERED = 'DELIVERED', 'Доставлена'
+    CANCELLED = 'CANCELLED', 'Отменена'
 
 
 class FoodRequest(TimeStampedModel):
@@ -55,13 +62,13 @@ class FoodRequest(TimeStampedModel):
     food_type = models.CharField(max_length=100, blank=True, verbose_name='Тип продукта (ИИ)')
     ai_category = models.CharField(
         max_length=20,
-        choices=SuitabilityCategory.choices,
+        choices=REQUEST_CATEGORY_CHOICES,
         default=SuitabilityCategory.EDIBLE,
         verbose_name='Категория пригодности (ИИ)',
     )
     final_category = models.CharField(
         max_length=20,
-        choices=SuitabilityCategory.choices,
+        choices=REQUEST_CATEGORY_CHOICES,
         default=SuitabilityCategory.EDIBLE,
         verbose_name='Итоговая категория пригодности',
     )

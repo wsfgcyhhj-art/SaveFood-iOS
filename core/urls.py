@@ -14,10 +14,12 @@ from apps.requests.urls import urlpatterns as requests_urlpatterns, ai_urlpatter
 from apps.dropoff_points.urls import urlpatterns as dropoff_points_urlpatterns
 from apps.rewards.urls import urlpatterns as rewards_urlpatterns
 from apps.analytics.urls import urlpatterns as stats_urlpatterns
+from apps.analytics.admin_console import admin_console_urlpatterns
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/v1/', include('apps.impact.urls')),
+    path('api/v1/admin-console/', include(admin_console_urlpatterns)),
 
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
     path('swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
