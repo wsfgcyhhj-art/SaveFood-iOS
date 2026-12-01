@@ -4,22 +4,18 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
+const capDist = path.join(root, 'cap-dist');
 
-fs.rmSync(dist, { recursive: true, force: true });
-fs.mkdirSync(dist, { recursive: true });
-
-for (const file of ['index.html', 'styles.css', 'offline.html', 'sw.js']) {
-  const src = path.join(root, file);
-  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dist, file));
+if (!fs.existsSync(dist)) {
+  throw new Error('dist directory does not exist. Run npm run build first.');
 }
 
-fs.cpSync(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
-fs.cpSync(path.join(root, 'build'), path.join(dist, 'build'), { recursive: true });
+fs.rmSync(capDist, { recursive: true, force: true });
+fs.mkdirSync(capDist, { recursive: true });
 
-const pubDir = path.join(root, 'public');
-for (const entry of fs.readdirSync(pubDir, { withFileTypes: true })) {
+for (const entry of fs.readdirSync(dist, { withFileTypes: true })) {
   if (entry.name === 'downloads') continue;
-  fs.cpSync(path.join(pubDir, entry.name), path.join(dist, entry.name), { recursive: true });
+  fs.cpSync(path.join(dist, entry.name), path.join(capDist, entry.name), { recursive: true });
 }
 
-console.log('Prepared Capacitor webDir at', dist);
+console.log('Prepared Capacitor webDir at', capDist);

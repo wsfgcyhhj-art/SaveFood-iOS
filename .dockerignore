@@ -10,6 +10,7 @@ static
 **/node_modules
 frontend/build
 frontend/dist
+frontend/cap-dist
 frontend/android
 frontend/test-results
 frontend/playwright-report

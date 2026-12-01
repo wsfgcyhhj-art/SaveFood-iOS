@@ -6,7 +6,7 @@ module.exports = defineConfig({
   timeout: 90000,
   expect: { timeout: 12000 },
   use: {
-    baseURL: 'http://localhost:8000',
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:8000',
     channel: 'chrome',
     viewport: { width: 390, height: 844 },
     screenshot: 'only-on-failure',
