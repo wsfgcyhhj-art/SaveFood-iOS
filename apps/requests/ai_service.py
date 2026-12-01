@@ -1,8 +1,10 @@
 import base64
+import hashlib
 import json
 import mimetypes
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 
 RECYCLING_KEYWORDS = (
@@ -96,6 +98,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     if not api_key or api_key == 'your-gemini-api-key':
         return fallback_analyze_food(description, weight_kg)
 
+    image_bytes = b''
     image_part = None
     if image_file is not None:
         try:
@@ -112,7 +115,21 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
                 }
             }
         except Exception:
+            image_bytes = b''
             image_part = None
+
+    cache_hash = hashlib.sha256()
+    cache_hash.update(f'{model}\0{description}\0'.encode('utf-8'))
+    cache_hash.update(image_bytes)
+    cache_key = f'ai:gemini:v2:{cache_hash.hexdigest()}'
+    try:
+        cached = cache.get(cache_key)
+    except Exception:
+        cached = None
+    if isinstance(cached, dict) and cached.get('source') == 'gemini':
+        res = dict(cached)
+        res['points_reward'] = calculate_points_reward(res['ai_category'], weight_kg)
+        return res
 
     prompt = (
         f"Фотография приложена: {'ДА — изображение имеет абсолютный приоритет над текстом.' if image_part else 'НЕТ — фото не передано, не утверждай визуальные факты.'}\n"
@@ -125,22 +142,34 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         parts.append(image_part)
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    generation_config = {
+        'responseMimeType': 'application/json',
+        'temperature': 0.1,
+    }
+    if model.startswith('gemini-3'):
+        generation_config['thinkingConfig'] = {'thinkingLevel': 'MINIMAL'}
     payload = {
         'system_instruction': {'parts': [{'text': GEMINI_SYSTEM_PROMPT}]},
         'contents': [{'parts': parts}],
-        'generationConfig': {
-            'responseMimeType': 'application/json',
-            'temperature': 0.1,
-        },
+        'generationConfig': generation_config,
     }
 
     try:
-        response = requests.post(
-            url,
-            params={'key': api_key},
-            json=payload,
-            timeout=15,
-        )
+        response = None
+        for attempt in range(2):
+            try:
+                response = requests.post(
+                    url,
+                    params={'key': api_key},
+                    json=payload,
+                    timeout=14,
+                )
+                if response.status_code in (429, 500, 502, 503, 504) and attempt == 0:
+                    continue
+                break
+            except requests.Timeout:
+                if attempt == 1:
+                    raise
         response.raise_for_status()
         data = response.json()
         raw_text = (
@@ -187,7 +216,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
                 raise ValueError('Missing comment')
 
         points_reward = calculate_points_reward(ai_category, weight_kg)
-        return {
+        result = {
             'is_food': is_food,
             'photo_matches_description': photo_matches_description,
             'food_type': food_type,
@@ -196,5 +225,10 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             'points_reward': points_reward,
             'source': 'gemini',
         }
+        try:
+            cache.set(cache_key, result, timeout=600)
+        except Exception:
+            pass
+        return result
     except Exception:
         return fallback_analyze_food(description, weight_kg)
