@@ -15,6 +15,9 @@ import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { AchievementsResponse, FoodRequest, LeaderboardEntry, TelegramLinkState } from '../types';
 import { celebrate } from '../utils/format';
+import { REQUEST_STATUS } from '../types';
+
+type RequestFilterTab = 'all' | 'active' | 'done';
 
 export function DonorRequestsPage() {
   const { user, refreshUser } = useAuth();
@@ -26,6 +29,7 @@ export function DonorRequestsPage() {
   const [achievements, setAchievements] = useState<AchievementsResponse | null>(null);
   const [leaders, setLeaders] = useState<LeaderboardEntry[]>([]);
   const [telegram, setTelegram] = useState<TelegramLinkState | null>(null);
+  const [filterTab, setFilterTab] = useState<RequestFilterTab>('all');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -99,19 +103,62 @@ export function DonorRequestsPage() {
     return <Skeleton />;
   }
 
+  const activeRequests = requests.filter(
+    r => r.status !== REQUEST_STATUS.DELIVERED && r.status !== REQUEST_STATUS.CANCELLED,
+  );
+  const doneRequests = requests.filter(
+    r => r.status === REQUEST_STATUS.DELIVERED || r.status === REQUEST_STATUS.CANCELLED,
+  );
+  const visibleRequests =
+    filterTab === 'active'
+      ? activeRequests
+      : filterTab === 'done'
+        ? doneRequests
+        : requests;
+
   return (
     <div className="shell">
       <article className="screen" data-screen="tracker" aria-busy={busy}>
-        <ScreenHeader title="Мои заявки" subtitle="Статусы обновляются автоматически" />
+        <ScreenHeader title="Мои заявки" subtitle="Каждая передача — маленькое большое дело" />
 
         <div className="scroll screen-enter">
           <BalanceCard />
           <AchievementsSection achievements={achievements} leaders={leaders} />
           <TelegramSection telegram={telegram} onChange={setTelegram} />
 
+          <div className="tabs" role="tablist" aria-label="Фильтр заявок">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'all'}
+              className={`tab ${filterTab === 'all' ? 'active' : ''}`}
+              onClick={() => setFilterTab('all')}
+            >
+              Все ({requests.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'active'}
+              className={`tab ${filterTab === 'active' ? 'active' : ''}`}
+              onClick={() => setFilterTab('active')}
+            >
+              Активные ({activeRequests.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'done'}
+              className={`tab ${filterTab === 'done' ? 'active' : ''}`}
+              onClick={() => setFilterTab('done')}
+            >
+              Завершённые ({doneRequests.length})
+            </button>
+          </div>
+
           <div className="request-list">
-            {requests.length > 0 ? (
-              requests.map(r => (
+            {visibleRequests.length > 0 ? (
+              visibleRequests.map(r => (
                 <RequestCard
                   key={r.id}
                   food={r}
@@ -126,7 +173,7 @@ export function DonorRequestsPage() {
                 />
               ))
             ) : (
-              <EmptyState message="Заявок пока нет." />
+              <EmptyState message="Заявок в этой категории пока нет." />
             )}
           </div>
         </div>

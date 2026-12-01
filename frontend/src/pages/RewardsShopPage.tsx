@@ -6,6 +6,7 @@ import { BalanceCard } from '../components/ui/BalanceCard';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
 import { Modal } from '../components/ui/Modal';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -81,29 +82,32 @@ export function RewardsShopPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="rewards" aria-busy={busy}>
-        <ScreenHeader title="Магазин бонусов" subtitle="Награды за ваш вклад" />
+        <ScreenHeader title="Бонусы за добро" subtitle="Предложения от партнёров" />
 
         <div className="scroll screen-enter">
           <BalanceCard />
+
+          <div className="row between">
+            <h3>Выберите свою награду</h3>
+            <Icon name="gift" />
+          </div>
 
           {rewards.length > 0 ? (
             <div className="catalog">
               {rewards.map(r => {
                 const canAfford = pointsBalance >= r.points_cost;
                 const outOfStock = r.stock_quantity === 0;
+                const variant = partnerVariant(r.sponsor_name);
+                const letter = r.sponsor_name.trim().charAt(0).toUpperCase() || 'S';
                 return (
                   <div key={r.id} className="card reward-card" data-reward-id={r.id}>
-                    <span className={`partner-strip partner-${partnerVariant(r.sponsor_name)}`}>
-                      {r.sponsor_name}
-                    </span>
+                    <div className="reward-brand">
+                      <span className={`brand-square ${variant}`}>{letter}</span>
+                      <span>{r.sponsor_name}</span>
+                    </div>
                     <h3>{r.title}</h3>
-                    <p>{r.description}</p>
-                    <BadgePill icon="gift">{r.points_cost} баллов</BadgePill>
-                    <small>
-                      {canAfford
-                        ? 'Доступно для обмена'
-                        : `Не хватает ${r.points_cost - pointsBalance} баллов`}
-                    </small>
+                    <p className="caption muted">{r.description}</p>
+                    <BadgePill icon="sparkles">{r.points_cost} баллов</BadgePill>
                     <progress
                       max={r.points_cost}
                       value={Math.min(r.points_cost, pointsBalance)}
@@ -115,7 +119,11 @@ export function RewardsShopPage() {
                         void handleRedeem(r.id);
                       }}
                     >
-                      Обменять
+                      {outOfStock
+                        ? 'Нет в наличии'
+                        : canAfford
+                          ? 'Обменять'
+                          : `Ещё ${r.points_cost - pointsBalance} баллов`}
                     </Button>
                   </div>
                 );
@@ -157,12 +165,16 @@ export function RewardsShopPage() {
           {selectedCoupon && (
             <>
               <BrandLogo />
-              <span className="wallet-status">
-                {selectedCoupon.is_used ? 'Использован' : 'Активен'}
+              <span className="modal-brand">
+                <span
+                  className={`brand-square ${partnerVariant(selectedCoupon.reward_detail.sponsor_name)}`}
+                >
+                  {selectedCoupon.reward_detail.sponsor_name.trim().charAt(0).toUpperCase() || 'S'}
+                </span>
+                <span>{selectedCoupon.reward_detail.sponsor_name}</span>
               </span>
-              <span className="partner-strip">{selectedCoupon.reward_detail.sponsor_name}</span>
-              <h2>Купон получен</h2>
-              <p>{selectedCoupon.reward_detail.title}</p>
+              <h2 className="qr-modal-title">{selectedCoupon.reward_detail.title}</h2>
+              <p className="modal-note">Покажите QR-код партнёру при получении награды</p>
               <div className="qr-box">
                 <QRCodeCanvas
                   id="coupon-qr"
@@ -175,10 +187,15 @@ export function RewardsShopPage() {
               <p className="code" data-testid="coupon-token">
                 {selectedCoupon.qr_code_token}
               </p>
+              <span className="wallet-status">
+                <Icon name="clock" size="small" />
+                {selectedCoupon.is_used ? 'Купон использован' : 'Действует после активации'}
+              </span>
               <p className="modal-note">
-                Списано {selectedCoupon.points_spent} баллов. Demo-купон не действует на реальной
+                Списано {selectedCoupon.points_spent} баллов · Demo-купон не действует на реальной
                 кассе.
               </p>
+              <Button onClick={() => setSelectedCoupon(null)}>Готово</Button>
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -187,7 +204,6 @@ export function RewardsShopPage() {
               >
                 {copied ? 'Скопировано!' : 'Скопировать код'}
               </Button>
-              <Button onClick={() => setSelectedCoupon(null)}>Готово</Button>
             </>
           )}
         </Modal>

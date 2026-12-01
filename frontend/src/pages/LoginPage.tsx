@@ -61,7 +61,10 @@ export function LoginPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="auth" aria-busy={busy}>
-        <ScreenHeader title="Рады, что вы с нами" subtitle={`Вход в ${config?.app_name ?? 'SaveFood'}`} />
+        <ScreenHeader
+          title="Рады, что вы с нами"
+          subtitle="Одно спасение начинается с вас"
+        />
 
         <div className="scroll content narrow screen-enter">
           <div className="tabs">
@@ -196,7 +199,9 @@ export function LoginPage() {
                   <div className="icon-box">
                     <Icon name={item.icon} />
                   </div>
-                  <strong>{item.label}</strong>
+                  <div className="column gap4 fill">
+                    <strong>{item.label}</strong>
+                  </div>
                   <Icon name="chevron-right" />
                 </button>
               ))}
