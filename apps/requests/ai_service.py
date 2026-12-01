@@ -239,7 +239,8 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
 
     candidate_models = list(dict.fromkeys([
         model,
-        'gemini-3-flash-preview',
+        'gemini-3.5-flash-lite',
+        'gemini-flash-lite-latest',
     ]))
     base_generation_config = {
         'responseMimeType': 'application/json',
@@ -255,7 +256,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         for idx, candidate_model in enumerate(candidate_models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
             generation_config = dict(base_generation_config)
-            if candidate_model.startswith('gemini-3'):
+            if candidate_model in ('gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'):
                 generation_config['thinkingConfig'] = {'thinkingLevel': 'MINIMAL'}
             payload = {**payload_base, 'generationConfig': generation_config}
             max_attempts = 2 if idx == 0 else 1
@@ -265,12 +266,12 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
                         url,
                         params={'key': api_key},
                         json=payload,
-                        timeout=12,
+                        timeout=10,
                     )
                     if response.status_code == 200:
                         break
                     if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < max_attempts:
-                        time.sleep(0.5)
+                        time.sleep(0.4)
                         continue
                     break
                 except requests.Timeout:

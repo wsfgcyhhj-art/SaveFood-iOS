@@ -196,7 +196,7 @@ class RequestPermissionsTests(APITestCase):
                 self.assertEqual(r.data['source'], 'gemini')
                 self.assertFalse(r.data['photo_matches_description'])
                 mock_sleep.assert_called_once()
-                self.assertIn('gemini-3-flash-preview', post.call_args_list[-1].args[0])
+                self.assertIn('gemini-3.5-flash-lite', post.call_args_list[-1].args[0])
 
     def test_non_food_analysis_returns_not_food_and_blocks_request_creation(self):
         self.client.force_authenticate(self.donor)
