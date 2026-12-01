@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -19,21 +19,33 @@ function copyStaticAssetsPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), copyStaticAssetsPlugin()],
-  publicDir: 'public',
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    sourcemap: false,
-  },
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': 'http://localhost:8000',
-      '/media': 'http://localhost:8000',
-      '/static': 'http://localhost:8000',
-      '/admin': 'http://localhost:8000',
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, rootDir, '');
+  const apiTarget = env.VITE_API_TARGET || 'https://82.27.77.11.sslip.io';
+  const proxyEntry = {
+    target: apiTarget,
+    changeOrigin: true,
+    secure: true,
+  };
+
+  return {
+    plugins: [react(), copyStaticAssetsPlugin()],
+    publicDir: 'public',
+    build: {
+      outDir: 'dist',
+      emptyOutDir: true,
+      sourcemap: false,
     },
-  },
+    server: {
+      port: 5173,
+      proxy: {
+        '/api': proxyEntry,
+        '/media': proxyEntry,
+        '/static': proxyEntry,
+        '/admin': proxyEntry,
+        '/swagger': proxyEntry,
+        '/redoc': proxyEntry,
+      },
+    },
+  };
 });

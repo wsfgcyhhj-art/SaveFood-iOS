@@ -13,6 +13,7 @@ from .serializers import RewardSerializer, UserRewardSerializer
 User = get_user_model()
 
 
+@extend_schema(tags=['Rewards & Coupons'])
 class RewardViewSet(viewsets.ModelViewSet):
     queryset = Reward.objects.all()
     serializer_class = RewardSerializer

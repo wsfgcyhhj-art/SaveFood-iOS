@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -405,3 +406,49 @@ class AdminConsoleAPITests(APITestCase):
             self.assertEqual(off.status_code, 200)
             self.assertFalse(off.data['demo_enabled'])
             self.assertEqual(off.data['demo_roles'], [])
+
+    def test_swagger_openapi_schema_and_localhost_cors(self):
+        self.client.force_authenticate(user=None)
+        swagger_resp = self.client.get('/swagger/')
+        self.assertEqual(swagger_resp.status_code, 200)
+
+        schema_resp = self.client.get('/api/schema/', HTTP_ACCEPT='application/json')
+        self.assertEqual(schema_resp.status_code, 200)
+        schema = json.loads(schema_resp.content.decode('utf-8'))
+        schemes = schema.get('components', {}).get('securitySchemes', {})
+        self.assertIn('jwtAuth', schemes)
+        self.assertEqual(schemes['jwtAuth'].get('scheme'), 'bearer')
+        self.assertIn('POSAPIKey', schemes)
+
+        paths = schema.get('paths', {})
+        for expected_path in (
+            '/api/v1/config/',
+            '/api/v1/ai/analyze-food/',
+            '/api/v1/requests/',
+            '/api/v1/rewards/',
+            '/api/v1/achievements/',
+            '/api/v1/telegram/link/',
+            '/api/v1/business/batches/',
+            '/api/v1/farmer/profile/',
+            '/api/v1/pos/sync-leftovers/',
+            '/api/v1/admin-console/overview/',
+        ):
+            self.assertIn(expected_path, paths)
+
+        generic_api_ops = [
+            f'{method.upper()} {path}'
+            for path, methods in paths.items()
+            for method, op in methods.items()
+            if isinstance(op, dict) and op.get('tags') == ['api']
+        ]
+        self.assertEqual(generic_api_ops, [])
+
+        cors_resp = self.client.options(
+            '/api/v1/requests/',
+            HTTP_ORIGIN='http://localhost:5173',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='authorization,content-type,x-pos-api-key',
+        )
+        self.assertEqual(cors_resp.status_code, 200)
+        self.assertEqual(cors_resp.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5173')
+        self.assertIn('x-pos-api-key', cors_resp.headers.get('Access-Control-Allow-Headers', '').lower())

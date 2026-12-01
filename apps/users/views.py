@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.tokens import RefreshToken
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 
 from .tasks import send_otp_email_task
 from .serializers import (
@@ -38,6 +38,7 @@ from .permissions import IsAdmin
 User = get_user_model()
 
 
+@extend_schema(tags=['Auth'])
 class AuthViewSet(viewsets.GenericViewSet):
     permission_classes = [AllowAny]
     serializer_class = EmptySerializer
@@ -76,12 +77,34 @@ class AuthViewSet(viewsets.GenericViewSet):
 
         return Response(response_data, status=status.HTTP_201_CREATED)
 
+    @extend_schema(
+        responses={200: inline_serializer(name='AuthLoginResponse', fields={
+            'access': serializers.CharField(),
+            'refresh': serializers.CharField(),
+            'user_id': serializers.IntegerField(),
+            'role': serializers.CharField(),
+            'full_name': serializers.CharField(),
+        })},
+    )
     @action(detail=False, methods=['post'])
     def login(self, request):
         s = self.get_serializer(data=request.data)
         s.is_valid(raise_exception=True)
         return Response(s.validated_data)
 
+    @extend_schema(
+        methods=['GET'],
+        responses={200: inline_serializer(name='DemoStatusResponse', fields={'enabled': serializers.BooleanField()})},
+    )
+    @extend_schema(
+        methods=['POST'],
+        request=DemoLoginSerializer,
+        responses={200: inline_serializer(name='DemoLoginResponse', fields={
+            'access': serializers.CharField(),
+            'refresh': serializers.CharField(),
+            'role': serializers.CharField(),
+        })},
+    )
     @action(detail=False, methods=['get', 'post'], authentication_classes=[])
     def demo(self, request):
         if request.method == 'GET':
@@ -97,6 +120,10 @@ class AuthViewSet(viewsets.GenericViewSet):
         tokens = RefreshToken.for_user(user)
         return Response({'access': str(tokens.access_token), 'refresh': str(tokens), 'role': user.role})
 
+    @extend_schema(
+        request=inline_serializer(name='AuthLogoutRequest', fields={'refresh': serializers.CharField()}),
+        responses={200: inline_serializer(name='AuthDetailResponse', fields={'detail': serializers.CharField()})},
+    )
     @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
     def logout(self, request):
         try:
@@ -189,6 +216,7 @@ class AuthViewSet(viewsets.GenericViewSet):
             return Response({'detail': 'Пользователь не найден'}, status=status.HTTP_404_NOT_FOUND)
 
 
+@extend_schema(tags=['Users'])
 class UserProfileViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
 
@@ -226,12 +254,14 @@ class UserProfileViewSet(viewsets.GenericViewSet):
         return Response({'detail': 'Пароль изменён'})
 
 
+@extend_schema(tags=['Admin Users'])
 class AdminUserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdmin]
     serializer_class = UserAdminSerializer
     queryset = User.objects.select_related('organization').all().order_by('-date_joined')
 
 
+@extend_schema(tags=['Auth'])
 class SendOTPView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
@@ -258,6 +288,7 @@ class SendOTPView(APIView):
         return Response(response_data, status=status.HTTP_200_OK)
 
 
+@extend_schema(tags=['Auth'])
 class GoogleRedirectView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'

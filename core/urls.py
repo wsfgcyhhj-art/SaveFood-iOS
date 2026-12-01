@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf.urls.static import static
 from django.conf import settings
+from rest_framework.permissions import AllowAny
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
@@ -23,9 +24,21 @@ urlpatterns = [
     path('api/v1/', include('apps.impact.urls')),
     path('api/v1/admin-console/', include(admin_console_urlpatterns)),
 
-    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
-    path('swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+    path(
+        'api/schema/',
+        SpectacularAPIView.as_view(permission_classes=[AllowAny], authentication_classes=[]),
+        name='schema',
+    ),
+    path(
+        'swagger/',
+        SpectacularSwaggerView.as_view(url_name='schema', permission_classes=[AllowAny], authentication_classes=[]),
+        name='swagger-ui',
+    ),
+    path(
+        'redoc/',
+        SpectacularRedocView.as_view(url_name='schema', permission_classes=[AllowAny], authentication_classes=[]),
+        name='redoc',
+    ),
 
     path('api/v1/auth/', include(auth_urlpatterns)),
     path('api/v1/users/', include(users_urlpatterns)),

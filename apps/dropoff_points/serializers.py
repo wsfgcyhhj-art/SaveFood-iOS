@@ -7,7 +7,7 @@ class DropoffPointSerializer(serializers.ModelSerializer):
     lng = serializers.DecimalField(source='longitude', max_digits=9, decimal_places=6, read_only=True)
     is_farmer_point = serializers.SerializerMethodField()
 
-    def get_is_farmer_point(self, obj):
+    def get_is_farmer_point(self, obj) -> bool:
         return hasattr(obj, 'farmer_profile')
 
     class Meta:
