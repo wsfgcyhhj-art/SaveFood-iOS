@@ -1,10 +1,10 @@
 from django.contrib.auth import get_user_model
 from django.db.models import Sum, Count
-from rest_framework import viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 
 from apps.requests.models import FoodRequest, FoodRequestStatus, SuitabilityCategory
 from apps.organizations.models import Organization
@@ -14,6 +14,7 @@ from .serializers import StatsSummarySerializer
 User = get_user_model()
 
 
+@extend_schema(tags=['Analytics & Stats'])
 class StatsViewSet(viewsets.GenericViewSet):
     queryset = FoodRequest.objects.none()
     permission_classes = [AllowAny]
@@ -75,11 +76,25 @@ class StatsViewSet(viewsets.GenericViewSet):
     def summary(self, request):
         return Response(self._build_summary())
 
+    @extend_schema(responses={200: inline_serializer(
+        name='RequestsByStatusItem',
+        many=True,
+        fields={'status': serializers.CharField(), 'count': serializers.IntegerField()},
+    )})
     @action(detail=False, methods=['get'], url_path='requests-by-status')
     def requests_by_status(self, request):
         data = FoodRequest.objects.values('status').annotate(count=Count('id'))
         return Response(list(data))
 
+    @extend_schema(responses={200: inline_serializer(
+        name='RequestsByCategoryItem',
+        many=True,
+        fields={
+            'final_category': serializers.CharField(),
+            'count': serializers.IntegerField(),
+            'total_weight_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        },
+    )})
     @action(detail=False, methods=['get'], url_path='requests-by-category')
     def requests_by_category(self, request):
         data = FoodRequest.objects.values('final_category').annotate(

@@ -7,7 +7,7 @@ from django.db.models.functions import Coalesce
 from django.urls import include, path
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema, extend_schema_field
+from drf_spectacular.utils import extend_schema, extend_schema_field, inline_serializer
 from rest_framework import serializers, status, viewsets
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
@@ -442,7 +442,26 @@ class AdminRewardSerializer(serializers.ModelSerializer):
 class AdminConsoleOverviewView(APIView):
     permission_classes = [IsAdminConsole]
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: inline_serializer(name='AdminOverviewResponse', fields={
+        'saved_edible_kg': serializers.FloatField(),
+        'recycled_kg': serializers.FloatField(),
+        'co2_prevented_kg': serializers.FloatField(),
+        'users_total': serializers.IntegerField(),
+        'users_by_role': serializers.DictField(child=serializers.IntegerField()),
+        'requests_total': serializers.IntegerField(),
+        'requests_active': serializers.IntegerField(),
+        'requests_completed': serializers.IntegerField(),
+        'requests_cancelled': serializers.IntegerField(),
+        'requests_by_status': serializers.DictField(child=serializers.IntegerField()),
+        'coupons_issued': serializers.IntegerField(),
+        'coupons_used': serializers.IntegerField(),
+        'active_rewards_count': serializers.IntegerField(),
+        'organizations_count': serializers.IntegerField(),
+        'dropoff_points_count': serializers.IntegerField(),
+        'food_distribution': serializers.DictField(),
+        'top_volunteers': serializers.ListField(child=serializers.DictField()),
+        'recent_notifications': serializers.ListField(child=serializers.DictField()),
+    })})
     def get(self, request):
         completed = [FoodRequestStatus.PICKED_UP, FoodRequestStatus.DELIVERED]
         active = [FoodRequestStatus.CREATED, FoodRequestStatus.ACCEPTED, FoodRequestStatus.PICKED_UP]

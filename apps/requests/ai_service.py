@@ -212,6 +212,9 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             image_bytes = b''
             image_part = None
 
+    if image_part is None:
+        return fallback_analyze_food(description, weight_kg)
+
     cache_hash = hashlib.sha256()
     cache_hash.update(f'{model}\0{description}\0'.encode('utf-8'))
     cache_hash.update(image_bytes)
@@ -281,7 +284,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
                     break
             if response is not None and response.status_code == 200:
                 break
-            if response is not None and response.status_code not in (404, 429, 500, 502, 503, 504):
+            if response is not None and response.status_code not in (429, 500, 502, 503, 504):
                 break
         if response is None:
             raise requests.Timeout('Gemini request timed out across candidate models')

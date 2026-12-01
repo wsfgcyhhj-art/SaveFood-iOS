@@ -17,6 +17,7 @@ from .serializers import (
 User = get_user_model()
 
 
+@extend_schema(tags=['Admin Organizations'])
 class AdminOrganizationViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdmin]
 
@@ -34,6 +35,7 @@ class AdminOrganizationViewSet(viewsets.ModelViewSet):
         return OrganizationSerializer
 
 
+@extend_schema(tags=['Organizations & Manager'])
 class ManagerVolunteerViewSet(viewsets.ModelViewSet):
     permission_classes = [IsManagerOrAdmin]
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']

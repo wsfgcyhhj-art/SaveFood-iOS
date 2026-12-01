@@ -37,6 +37,7 @@ def haversine_distance_m(lat1, lng1, lat2, lng2) -> int:
     return int(round(2 * radius_m * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))))
 
 
+@extend_schema(tags=['AI Vision'])
 class FoodAnalyzeAPIView(APIView):
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -57,6 +58,7 @@ class FoodAnalyzeAPIView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+@extend_schema(tags=['Food Requests'])
 class FoodRequestViewSet(viewsets.ModelViewSet):
     queryset = (
         FoodRequest.objects

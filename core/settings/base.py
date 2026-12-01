@@ -1,5 +1,6 @@
 from pathlib import Path
 from datetime import timedelta
+from corsheaders.defaults import default_headers
 from decouple import config
 from core.settings.jazzmin import JAZZMIN_SETTINGS
 
@@ -108,6 +109,41 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
+    'SERVE_AUTHENTICATION': [],
+    'SECURITY': [{'jwtAuth': []}],
+    'APPEND_COMPONENTS': {
+        'securitySchemes': {
+            'jwtAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+                'bearerFormat': 'JWT',
+                'description': 'JWT access token (получите через POST /api/v1/auth/login/ или /api/v1/auth/demo/).',
+            },
+            'POSAPIKey': {
+                'type': 'apiKey',
+                'in': 'header',
+                'name': 'X-POS-API-Key',
+                'description': 'Ключ POS-интеграции iiko / Poster / R-Keeper.',
+            },
+        },
+    },
+    'SWAGGER_UI_SETTINGS': {
+        'persistAuthorization': True,
+        'displayRequestDuration': True,
+        'filter': True,
+        'tryItOutEnabled': True,
+    },
+    'ENUM_NAME_OVERRIDES': {
+        'SuitabilityCategoryEnum': 'apps.requests.models.SuitabilityCategory.choices',
+        'RequestCategoryEnum': 'apps.requests.models.REQUEST_CATEGORY_CHOICES',
+        'FractionEnum': [
+            ('cattle_feed', 'cattle_feed'),
+            ('poultry_feed', 'poultry_feed'),
+            ('compost', 'compost'),
+            ('biogas', 'biogas'),
+        ],
+    },
 }
 
 SIMPLE_JWT = {
@@ -131,7 +167,29 @@ DEMO_ENABLED = config('DEMO_ENABLED', default=False, cast=bool)
 
 PHOTO_RETENTION_DAYS = config('PHOTO_RETENTION_DAYS', default=7, cast=int)
 
-CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:3000,http://localhost:5173').split(',')
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in config(
+        'CORS_ALLOWED_ORIGINS',
+        default='http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',')
+    if origin.strip()
+]
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in config(
+        'CSRF_TRUSTED_ORIGINS',
+        default='http://localhost,http://localhost:8000,http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',')
+    if origin.strip()
+]
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = list(dict.fromkeys([
+    *default_headers,
+    'authorization',
+    'content-type',
+    'x-pos-api-key',
+]))
 
 LANGUAGE_CODE = 'ru'
 TIME_ZONE = 'Asia/Bishkek'

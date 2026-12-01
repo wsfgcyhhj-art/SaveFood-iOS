@@ -1,6 +1,6 @@
 from django.conf import settings
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -128,7 +128,20 @@ class AppConfigView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: inline_serializer(name='AppConfigResponse', fields={
+        'app_name': serializers.CharField(),
+        'city': serializers.CharField(),
+        'city_prepositional': serializers.CharField(),
+        'frontend_url': serializers.CharField(),
+        'telegram_bot_username': serializers.CharField(),
+        'demo_enabled': serializers.BooleanField(),
+        'apk_download_url': serializers.CharField(),
+        'map_default_center': serializers.DictField(),
+        'gps_verified_radius_m': serializers.IntegerField(),
+        'impact_rates': serializers.DictField(),
+        'demo_roles': serializers.ListField(child=serializers.DictField()),
+        'dictionaries': serializers.DictField(),
+    })})
     def get(self, request):
         demo_enabled = bool(getattr(settings, 'DEMO_ENABLED', False))
         quick_boxes = []

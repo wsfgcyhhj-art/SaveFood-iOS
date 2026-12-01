@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
 from apps.dropoff_points.models import DropoffPoint
 from apps.requests.models import FoodRequest
@@ -35,9 +35,13 @@ def require_role(user, role):
         raise PermissionDenied('Недоступно для вашей роли.')
 
 
+@extend_schema(tags=['Achievements & Badges'])
 class AchievementView(APIView):
     permission_classes = [IsAuthenticated]
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: inline_serializer(name='AchievementResponse', fields={
+        'metrics': serializers.DictField(),
+        'badges': serializers.ListField(child=serializers.DictField()),
+    })})
     def get(self, request):
         values = award_badges(request.user)
         owned = dict(UserBadge.objects.filter(user=request.user).values_list('badge_id', 'awarded_at'))
@@ -47,9 +51,14 @@ class AchievementView(APIView):
             earned=b.pk in owned, awarded_at=owned.get(b.pk)) for b in Badge.objects.all()]})
 
 
+@extend_schema(tags=['Achievements & Badges'])
 class LeaderboardView(APIView):
     permission_classes = [AllowAny]
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: inline_serializer(name='LeaderboardEntry', many=True, fields={
+        'name': serializers.CharField(),
+        'role': serializers.CharField(),
+        'saved_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+    })})
     def get(self, request):
         food = FoodRequest.objects.filter(status__in=['PICKED_UP', 'DELIVERED'], final_category='EDIBLE')
         totals = {}
@@ -65,9 +74,18 @@ class LeaderboardView(APIView):
             for pk, kg in sorted(totals.items(), key=lambda x: (-x[1], x[0])) if pk in users][:10])
 
 
+@extend_schema(tags=['Telegram'])
 class TelegramLinkView(APIView):
     permission_classes = [IsAuthenticated]
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    _response_schema = inline_serializer(name='TelegramLinkResponse', fields={
+        'connected': serializers.BooleanField(),
+        'bot_configured': serializers.BooleanField(),
+        'url': serializers.CharField(allow_null=True),
+        'expires_at': serializers.DateTimeField(allow_null=True),
+        'notifications': serializers.ListField(child=serializers.DictField()),
+    })
+
+    @extend_schema(responses={200: _response_schema})
     def get(self, request):
         u = request.user
         url = (f'https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={u.telegram_link_code}'
@@ -79,7 +97,7 @@ class TelegramLinkView(APIView):
             'notifications': [{'event': l.event, 'text': l.text, 'status': l.status, 'error': l.error,
                                'created_at': l.created_at} for l in logs]})
 
-    @extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(request=None, responses={200: _response_schema})
     def post(self, request):
         with transaction.atomic():
             u = User.objects.select_for_update().get(pk=request.user.pk)
@@ -131,6 +149,7 @@ class TelegramWebhookView(APIView):
         return Response({'ok': True})
 
 
+@extend_schema(tags=['B2B & ESG'])
 class BusinessViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     serializer_class = BusinessSerializer
@@ -161,7 +180,21 @@ class BusinessViewSet(viewsets.GenericViewSet):
         food = create_batch(request.user, values)
         return Response(FoodRequestSerializer(food, context={'request': request}).data, status=201)
 
-    @extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        methods=['POST'],
+        request=None,
+        responses={200: inline_serializer(name='POSKeyCreateResponse', fields={
+            'key': serializers.CharField(),
+            'hint': serializers.CharField(),
+        })},
+    )
+    @extend_schema(
+        methods=['DELETE'],
+        request=None,
+        responses={200: inline_serializer(name='POSKeyRevokeResponse', fields={
+            'revoked': serializers.BooleanField(),
+        })},
+    )
     @action(detail=False, methods=['post', 'delete'], url_path='pos-key')
     @transaction.atomic
     def pos_key(self, request):
@@ -190,7 +223,21 @@ class BusinessViewSet(viewsets.GenericViewSet):
         food = create_batch(request.user, preset)
         return Response(FoodRequestSerializer(food, context={'request': request}).data, status=201)
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: inline_serializer(name='B2BAnalyticsResponse', fields={
+        'name': serializers.CharField(),
+        'saved_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'recycled_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'co2_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'co2_factor': serializers.CharField(),
+        'shipments': serializers.IntegerField(),
+        'issued_on': serializers.DateField(),
+        'certificate_id': serializers.CharField(),
+        'food_value_saved_kgs': serializers.IntegerField(),
+        'waste_disposal_saved_kgs': serializers.IntegerField(),
+        'total_savings_kgs': serializers.IntegerField(),
+        'savings_formula': serializers.CharField(),
+        'category_breakdown': serializers.ListField(child=serializers.DictField()),
+    })})
     @action(detail=False, methods=['get'])
     def analytics(self, request):
         profile = self.profile()
@@ -271,6 +318,7 @@ class POSSyncView(APIView):
         return Response({'request_ids': ids, 'replayed': False}, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(tags=['Farmer & Recycling'])
 class FarmerViewSet(viewsets.GenericViewSet):
     queryset = FoodRequest.objects.none()
     permission_classes = [IsAuthenticated]
@@ -291,6 +339,16 @@ class FarmerViewSet(viewsets.GenericViewSet):
                     profile = FarmerProfile.objects.create(user=self.request.user, point=point, fractions=['compost'])
         return profile
 
+    @extend_schema(responses={200: inline_serializer(name='FarmerProfileResponse', fields={
+        'point_id': serializers.IntegerField(),
+        'name': serializers.CharField(),
+        'address': serializers.CharField(),
+        'daily_limit_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'received_today_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'remaining_kg': serializers.DecimalField(max_digits=10, decimal_places=2),
+        'fractions': serializers.ListField(child=serializers.CharField()),
+        'is_active': serializers.BooleanField(),
+    })})
     @action(detail=False, methods=['get', 'patch'], url_path='profile')
     def settings_profile(self, request):
         profile = self.profile()
@@ -344,8 +402,13 @@ class FarmerViewSet(viewsets.GenericViewSet):
         return Response(FoodRequestSerializer(food, context={'request': request}).data)
 
 
+@extend_schema(tags=['Volunteer Patronage'])
 class VolunteerPatronageView(APIView):
     permission_classes = [IsAuthenticated]
+    _response_schema = inline_serializer(name='VolunteerPatronageResponse', fields={
+        'businesses': serializers.ListField(child=serializers.DictField()),
+        'districts': serializers.ListField(child=serializers.DictField()),
+    })
 
     def _ensure_allowed(self, user):
         if user.role not in ('volunteer', 'admin') and not user.is_superuser:
@@ -374,12 +437,12 @@ class VolunteerPatronageView(APIView):
         ]
         return {'businesses': businesses, 'districts': districts}
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(responses={200: _response_schema})
     def get(self, request):
         self._ensure_allowed(request.user)
         return Response(self._payload(request.user))
 
-    @extend_schema(request=PatronageToggleSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(request=PatronageToggleSerializer, responses={200: _response_schema})
     @transaction.atomic
     def post(self, request):
         self._ensure_allowed(request.user)
