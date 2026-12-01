@@ -235,3 +235,42 @@ class RoadmapTests(APITestCase):
                 log = notify(self.donor, 'COMMIT', 'Sent after commit')
                 enqueue.assert_not_called()
             enqueue.assert_called_once_with(log.pk)
+
+    def test_b2b_quick_box_presets_and_winnow_financial_analytics(self):
+        self.login(self.business)
+        for preset, expected_kg, expected_cat in [
+            ('bakery_box', Decimal('4.00'), 'EDIBLE'),
+            ('hot_meals_box', Decimal('12.00'), 'EDIBLE'),
+            ('farm_prep_box', Decimal('15.00'), 'RECYCLING'),
+        ]:
+            r = self.client.post('/api/v1/business/quick-box/', {'preset': preset}, format='json')
+            self.assertEqual(r.status_code, 201, r.data)
+            self.assertEqual(Decimal(r.data['weight_kg']), expected_kg)
+            self.assertEqual(r.data['final_category'], expected_cat)
+
+        self.food(donor=self.business, status='DELIVERED', weight_kg=10, final_category='EDIBLE', food_type='hot_meals')
+        analytics = self.client.get('/api/v1/business/analytics/').data
+        self.assertEqual(analytics['food_value_saved_kgs'], 3800)
+        self.assertEqual(analytics['waste_disposal_saved_kgs'], 180)
+        self.assertEqual(analytics['total_savings_kgs'], 3980)
+        self.assertGreaterEqual(len(analytics['category_breakdown']), 1)
+
+    def test_volunteer_patronage_toggle_and_priority_telegram_notifications(self):
+        self.login(self.donor)
+        self.assertEqual(self.client.get('/api/v1/volunteer/patronage/').status_code, 403)
+
+        self.login(self.volunteer)
+        init = self.client.get('/api/v1/volunteer/patronage/')
+        self.assertEqual(init.status_code, 200)
+        self.assertTrue(any(b['id'] == self.business_profile.pk and not b['subscribed'] for b in init.data['businesses']))
+
+        sub = self.client.post('/api/v1/volunteer/patronage/', {'business_id': self.business_profile.pk}, format='json')
+        self.assertEqual(sub.status_code, 200)
+        self.assertTrue(any(b['id'] == self.business_profile.pk and b['subscribed'] for b in sub.data['businesses']))
+
+        # New batch from that business triggers a priority notification for the patron volunteer
+        self.login(self.business)
+        batch = self.client.post('/api/v1/business/quick-box/', {'preset': 'bakery_box'}, format='json')
+        self.assertEqual(batch.status_code, 201)
+        log = NotificationLog.objects.get(user=self.volunteer, food_request_id=batch.data['id'], event='CREATED')
+        self.assertIn('ПРИОРИТЕТ', log.text)

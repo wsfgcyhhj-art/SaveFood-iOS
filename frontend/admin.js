@@ -200,7 +200,7 @@ function renderOverviewTab() {
           <span class="role-pill">Доноры: ${byRole.donor ?? 0}</span>
           <span class="role-pill">Волонтёры: ${byRole.volunteer ?? 0}</span>
           <span class="role-pill">Менеджеры: ${byRole.manager ?? 0}</span>
-          <span class="role-pill">B2B: ${byRole.b2b ?? 0}</span>
+          <span class="role-pill">B2B: ${byRole.business ?? byRole.b2b ?? 0}</span>
           <span class="role-pill">Фермеры: ${byRole.farmer ?? 0}</span>
         </div>
       </div>
@@ -243,7 +243,7 @@ function renderOverviewTab() {
       <div class="row between wrap">
         <div>
           <h3>Живая лента логов Telegram-бота @savefoods_bot</h3>
-          <p class="caption muted">Последние 10 записей NotificationLog по событиям платформы.</p>
+          <p class="caption muted">Последние 15 записей NotificationLog по событиям платформы.</p>
         </div>
         ${button('Обновить ленту', 'admin-refresh', 'secondary', 'loader-circle', 'style="width:auto;height:38px;min-height:38px;font-size:12px"')}
       </div>
@@ -306,9 +306,19 @@ function renderRequestsCards() {
       </div>
 
       <div class="admin-verdict-box">
-        <strong>Gemini Vision:</strong> ${esc(r.food_type || 'Продукты')} (${esc(r.ai_category)})<br>
+        <strong>Gemini Vision:</strong> ${esc(r.food_type || 'Продукты')} (${esc(r.ai_category)})${r.safe_window_hours ? ` · Окно: ${r.safe_window_hours}ч` : ''}${r.storage_requirement ? ` · ${esc(r.storage_requirement)}` : ''}<br>
         <span>${esc(r.ai_comment || 'Комментарий ИИ отсутствует.')}</span>
       </div>
+
+      ${r.delivery_photo || (r.delivery_distance_m !== null && r.delivery_distance_m !== undefined) ? `<div class="admin-verdict-box" data-testid="admin-delivery-proof-${r.id}">
+        <div class="row wrap gap8">
+          <strong>Антифрод доставки:</strong>
+          ${r.delivery_distance_m !== null && r.delivery_distance_m !== undefined
+            ? badge(r.gps_verified ? `GPS подтверждён · ${r.delivery_distance_m} м` : `GPS расхождение · ${r.delivery_distance_m} м`, r.gps_verified ? '' : 'red', 'map-pin')
+            : ''}
+        </div>
+        ${r.delivery_photo ? `<img class="delivery-proof-preview" style="margin-top:8px;max-height:120px" src="${esc(r.delivery_photo)}" alt="Фото подтверждения доставки #${r.id}">` : ''}
+      </div>` : ''}
 
       <div class="row between wrap gap8">
         <span class="caption">Отправитель: <strong>${esc(r.donor_detail?.full_name || r.donor_detail?.email || '—')}</strong></span>
@@ -597,6 +607,13 @@ function renderTeamTab(currentUserId) {
       <div class="row between wrap gap8">
         <h3 id="admin-users-heading">Пользователи и волонтёры (${users.length})</h3>
       </div>
+      <form id="admin-user-create-form" class="admin-inline-edit" style="border-top:0;padding-top:0">
+        <label class="field"><span>Имя и фамилия</span><input class="input" name="full_name" placeholder="Новый участник" required></label>
+        <label class="field"><span>Email</span><input class="input" name="email" type="email" placeholder="user@savefood.kg" required></label>
+        <label class="field"><span>Пароль</span><input class="input" name="password" type="password" minlength="8" placeholder="Мин. 8 симв." required></label>
+        <label class="field"><span>Роль</span><select class="input" name="role">${Object.entries(ROLE_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        <button type="submit" class="button">Создать пользователя</button>
+      </form>
       <div class="admin-toolbar">
         <div class="admin-search-wrap">
           <input class="input" id="admin-user-search" type="search" value="${esc(search)}" placeholder="Быстрый поиск по имени, email или телефону…" aria-label="Поиск пользователей">
@@ -1083,6 +1100,21 @@ export function handleAdminSubmit(e, { work, setMessage }) {
       await api('admin-console/organizations/', { method: 'POST', body: payload });
       await loadAdminData();
       setMessage(`Организация «${payload.name}» создана.`);
+    });
+    return true;
+  }
+
+  if (form.id === 'admin-user-create-form') {
+    const payload = {
+      full_name: String(fd.get('full_name') || '').trim(),
+      email: String(fd.get('email') || '').trim(),
+      password: String(fd.get('password') || ''),
+      role: String(fd.get('role') || 'donor'),
+    };
+    work(async () => {
+      await api('admin-console/users/', { method: 'POST', body: payload });
+      await loadAdminData();
+      setMessage(`Пользователь ${payload.email} создан.`);
     });
     return true;
   }

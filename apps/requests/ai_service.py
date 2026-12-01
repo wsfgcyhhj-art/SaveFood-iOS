@@ -14,20 +14,31 @@ RECYCLING_KEYWORDS = (
 )
 
 FOOD_TYPE_KEYWORDS = {
-    'Выпечка и хлебобулочные изделия': ('хлеб', 'булоч', 'выпечк', 'пирог', 'торт', 'лепешк', 'самс', 'боорсок'),
-    'Горячие блюда и кулинария': ('плов', 'суп', 'мяс', 'куриц', 'котлет', 'лагман', 'манты', 'гарнир', 'рис', 'гречк', 'макарон'),
+    'Выпечка и хлебобулочные изделия': ('хлеб', 'булоч', 'выпечк', 'пирог', 'торт', 'лепешк', 'лепёш', 'самс', 'боорсок', 'круассан', 'десерт'),
+    'Горячие блюда и кулинария': ('плов', 'суп', 'мяс', 'куриц', 'котлет', 'лагман', 'манты', 'гарнир', 'рис', 'гречк', 'макарон', 'горяч'),
     'Свежие овощи и фрукты': ('яблок', 'банан', 'овощ', 'фрукт', 'помидор', 'огур', 'картоф', 'морков', 'зелень', 'салат'),
     'Молочные продукты': ('молок', 'кефир', 'сыр', 'творог', 'йогурт', 'сметан', 'айран'),
 }
 
+STORAGE_REQUIREMENTS = ('ROOM_TEMP', 'FRIDGE', 'FREEZER')
+
+FREEZER_KEYWORDS = ('заморож', 'морожен', 'пельмен', 'полуфабрикат', 'лед', 'лёд', 'frozen', 'ice cream')
+FRIDGE_KEYWORDS = (
+    'плов', 'суп', 'мяс', 'куриц', 'рыб', 'котлет', 'лагман', 'манты', 'горяч',
+    'салат', 'молок', 'кефир', 'сыр', 'творог', 'йогурт', 'сметан', 'айран',
+    'торт', 'крем', 'холодильн', 'десерт', 'банкет',
+)
+HOT_PERISHABLE_KEYWORDS = ('плов', 'суп', 'мяс', 'куриц', 'рыб', 'котлет', 'лагман', 'манты', 'горяч', 'салат', 'банкет')
+BAKERY_KEYWORDS = ('хлеб', 'булоч', 'выпечк', 'лепешк', 'лепёш', 'круассан', 'самс', 'боорсок', 'пирог')
+
 
 GEMINI_SYSTEM_PROMPT = (
-    "Ты строгая экспертная ИИ-система проекта SaveFood по визуальной проверке еды.\n"
+    "Ты строгая экспертная ИИ-система проекта SaveFood по визуальной проверке еды и аудиту пищевой безопасности.\n"
     "ОБЯЗАТЕЛЬНЫЕ ПРАВИЛА:\n"
     "1. АБСОЛЮТНЫЙ ПРИОРИТЕТ ИЗОБРАЖЕНИЯ НАД ТЕКСТОМ: если приложена фотография, анализируй В ПЕРВУЮ ОЧЕРЕДЬ то, что реально и буквально видно на снимке. "
     "Текстовое описание пользователя может быть ошибочным или неверным — никогда не верь тексту, если он противоречит фотографии.\n"
     "2. ЖЁСТКАЯ ПРОВЕРКА НАЛИЧИЯ ЕДЫ (is_food): если на фотографии люди, селфи, лицо, пустые руки, животные, мебель, техника, пейзаж, документы, пустая посуда или любой непищевой объект и на снимке нет реально различимой еды или напитков — "
-    "ОБЯЗАТЕЛЬНО верни is_food: false, ai_category: \"NOT_FOOD\", photo_matches_description: false, points_reward: 0.\n"
+    "ОБЯЗАТЕЛЬНО верни is_food: false, ai_category: \"NOT_FOOD\", photo_matches_description: false, points_reward: 0, safe_window_hours: 0, estimated_portions: 0.\n"
     "3. ЗАПРЕТ НА ДОДУМЫВАНИЕ: описывай ТОЛЬКО видимые на снимке факты. "
     "Никогда не пиши, что продукт «запечатан», «герметично упакован», «свежий» или «имеет длительный срок годности», если ненарушенная упаковка и её целостность не видны явно на снимке.\n"
     "4. ПРОВЕРКА СООТВЕТСТВИЯ ФОТО И ТЕКСТА (photo_matches_description): сравни реальный объект на фото с текстом пользователя. "
@@ -37,13 +48,20 @@ GEMINI_SYSTEM_PROMPT = (
     "5. КАТЕГОРИЯ (ai_category): строго одно из трёх значений:\n"
     "- \"NOT_FOOD\" — если is_food == false (на фото нет еды или напитков).\n"
     "- \"EDIBLE\" — если на фото реальная еда/напитки без видимых признаков порчи.\n"
-    "- \"RECYCLING\" — если на фото реальная еда с видимыми признаками порчи, плесени, гниения, объедки, очистки или пищевые отходы для компоста/корма животным.\n\n"
+    "- \"RECYCLING\" — если на фото реальная еда с видимыми признаками порчи, плесени, гниения, объедки, очистки или пищевые отходы для компоста/корма животным.\n"
+    "6. АУДИТ ПИЩЕВОЙ БЕЗОПАСНОСТИ И ЛОГИСТИКИ:\n"
+    "- storage_requirement: строго одно из \"ROOM_TEMP\" (комнатная температура), \"FRIDGE\" (холодильник +2…+6°C) или \"FREEZER\" (заморозка).\n"
+    "- safe_window_hours: целое число часов, в течение которых еду безопасно забрать (например, 3 для горячих блюд/салатов, 12 для молочных/десертов, 24 для выпечки/овощей, 0 для NOT_FOOD).\n"
+    "- estimated_portions: ориентировочное количество порций обедов (~350-400 г на порцию; 0 для NOT_FOOD и RECYCLING).\n\n"
     "Верни строго один JSON-объект с обязательными полями:\n"
     "- is_food: boolean\n"
     "- photo_matches_description: boolean\n"
     "- food_type: строка на русском (реальный тип еды с фото или «Не является едой»)\n"
     "- ai_category: \"EDIBLE\" | \"RECYCLING\" | \"NOT_FOOD\"\n"
     "- ai_comment: краткое фактическое обоснование на русском (1-2 предложения) без додумывания невидимых свойств\n"
+    "- storage_requirement: \"ROOM_TEMP\" | \"FRIDGE\" | \"FREEZER\"\n"
+    "- safe_window_hours: целое число (0..168)\n"
+    "- estimated_portions: целое число (>= 0)\n"
     "- points_reward: целое число (0 если is_food == false, иначе от 30 до 300)"
 )
 
@@ -55,6 +73,70 @@ def calculate_points_reward(category: str, weight_kg: float) -> int:
     base = 40 if category == 'EDIBLE' else 25
     per_kg = 20 if category == 'EDIBLE' else 12
     return int(round(base + weight * per_kg))
+
+
+def estimate_portions(category: str, weight_kg: float) -> int:
+    if category != 'EDIBLE':
+        return 0
+    weight = max(float(weight_kg or 0), 0.0)
+    if weight <= 0:
+        return 0
+    return max(1, int(round(weight / 0.375)))
+
+
+def infer_food_safety(category: str, food_type: str, description: str, weight_kg: float) -> dict:
+    if category == 'NOT_FOOD':
+        return {
+            'storage_requirement': 'ROOM_TEMP',
+            'safe_window_hours': 0,
+            'estimated_portions': 0,
+        }
+
+    haystack = f'{food_type} {description}'.lower()
+    portions = estimate_portions(category, weight_kg)
+
+    if category == 'RECYCLING':
+        return {
+            'storage_requirement': 'ROOM_TEMP',
+            'safe_window_hours': 12,
+            'estimated_portions': 0,
+        }
+
+    if any(kw in haystack for kw in FREEZER_KEYWORDS):
+        return {
+            'storage_requirement': 'FREEZER',
+            'safe_window_hours': 48,
+            'estimated_portions': portions,
+        }
+
+    if any(kw in haystack for kw in HOT_PERISHABLE_KEYWORDS):
+        return {
+            'storage_requirement': 'FRIDGE',
+            'safe_window_hours': 3,
+            'estimated_portions': portions,
+        }
+
+    if (food_type == 'bakery' or any(kw in haystack for kw in BAKERY_KEYWORDS)) and not any(
+        kw in haystack for kw in ('торт', 'крем', 'чизкейк', 'мусс', 'холодильн')
+    ):
+        return {
+            'storage_requirement': 'ROOM_TEMP',
+            'safe_window_hours': 24,
+            'estimated_portions': portions,
+        }
+
+    if any(kw in haystack for kw in FRIDGE_KEYWORDS):
+        return {
+            'storage_requirement': 'FRIDGE',
+            'safe_window_hours': 12,
+            'estimated_portions': portions,
+        }
+
+    return {
+        'storage_requirement': 'ROOM_TEMP',
+        'safe_window_hours': 12,
+        'estimated_portions': portions,
+    }
 
 
 def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
@@ -69,6 +151,7 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
             break
 
     points = calculate_points_reward(category, weight_kg)
+    safety = infer_food_safety(category, detected_type, description, weight_kg)
     if category == 'EDIBLE':
         comment = (
             f'Определена категория "{detected_type}". '
@@ -86,6 +169,9 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
         'food_type': detected_type,
         'ai_category': category,
         'ai_comment': comment,
+        'storage_requirement': safety['storage_requirement'],
+        'safe_window_hours': safety['safe_window_hours'],
+        'estimated_portions': safety['estimated_portions'],
         'points_reward': points,
         'source': 'fallback',
     }
@@ -121,7 +207,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     cache_hash = hashlib.sha256()
     cache_hash.update(f'{model}\0{description}\0'.encode('utf-8'))
     cache_hash.update(image_bytes)
-    cache_key = f'ai:gemini:v2:{cache_hash.hexdigest()}'
+    cache_key = f'ai:gemini:v3:{cache_hash.hexdigest()}'
     try:
         cached = cache.get(cache_key)
     except Exception:
@@ -129,6 +215,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     if isinstance(cached, dict) and cached.get('source') == 'gemini':
         res = dict(cached)
         res['points_reward'] = calculate_points_reward(res['ai_category'], weight_kg)
+        res['estimated_portions'] = estimate_portions(res['ai_category'], weight_kg)
         return res
 
     prompt = (
@@ -215,6 +302,27 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             else:
                 raise ValueError('Missing comment')
 
+        inferred = infer_food_safety(ai_category, food_type, description, weight_kg)
+
+        raw_storage = str(parsed.get('storage_requirement') or '').strip().upper()
+        storage_requirement = raw_storage if raw_storage in STORAGE_REQUIREMENTS else inferred['storage_requirement']
+
+        raw_hours = parsed.get('safe_window_hours')
+        if not is_food:
+            safe_window_hours = 0
+        elif isinstance(raw_hours, (int, float)) and not isinstance(raw_hours, bool) and 1 <= int(raw_hours) <= 168:
+            safe_window_hours = int(raw_hours)
+        else:
+            safe_window_hours = inferred['safe_window_hours']
+
+        raw_portions = parsed.get('estimated_portions')
+        if ai_category != 'EDIBLE':
+            estimated_portions = 0
+        elif isinstance(raw_portions, (int, float)) and not isinstance(raw_portions, bool) and 1 <= int(raw_portions) <= 5000:
+            estimated_portions = int(raw_portions)
+        else:
+            estimated_portions = inferred['estimated_portions']
+
         points_reward = calculate_points_reward(ai_category, weight_kg)
         result = {
             'is_food': is_food,
@@ -222,6 +330,9 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             'food_type': food_type,
             'ai_category': ai_category,
             'ai_comment': ai_comment,
+            'storage_requirement': storage_requirement,
+            'safe_window_hours': safe_window_hours,
+            'estimated_portions': estimated_portions,
             'points_reward': points_reward,
             'source': 'gemini',
         }

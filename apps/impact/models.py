@@ -101,3 +101,38 @@ class PointsAdjustment(TimeStampedModel):
         verbose_name = 'Корректировка баллов'
         verbose_name_plural = 'Корректировки баллов'
         ordering = ['-created_at']
+
+
+class VolunteerPatronage(TimeStampedModel):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='patronages',
+        verbose_name='Волонтёр',
+    )
+    business = models.ForeignKey(
+        BusinessProfile,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='patrons',
+        verbose_name='Заведение',
+    )
+    district = models.CharField(max_length=80, blank=True, default='', verbose_name='Район Бишкека')
+
+    class Meta:
+        verbose_name = 'Шефство волонтёра'
+        verbose_name_plural = 'Шефства волонтёров'
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'business'],
+                condition=models.Q(business__isnull=False),
+                name='unique_patronage_business',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'district'],
+                condition=~models.Q(district=''),
+                name='unique_patronage_district',
+            ),
+        ]
