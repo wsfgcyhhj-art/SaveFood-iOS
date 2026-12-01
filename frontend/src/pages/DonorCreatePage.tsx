@@ -237,7 +237,7 @@ export function DonorCreatePage() {
                   <div className="verdict-metrics">
                     <strong>
                       {analysis.ai_category === FOOD_CATEGORY.EDIBLE
-                        ? `~${(Number(form.weight_kg) * co2Factor).toFixed(1)} кг CO₂`
+                        ? `~${(analysis.co2_saved_kg ?? Number(form.weight_kg) * co2Factor).toFixed(1)} кг CO₂`
                         : 'Эффект переработки не рассчитан'}
                     </strong>
                     <small>

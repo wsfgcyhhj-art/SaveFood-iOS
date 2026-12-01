@@ -44,6 +44,7 @@ class FoodAnalyzeOutputSerializer(serializers.Serializer):
     storage_requirement = serializers.ChoiceField(choices=StorageRequirement.choices)
     safe_window_hours = serializers.IntegerField()
     estimated_portions = serializers.IntegerField()
+    co2_saved_kg = serializers.FloatField()
     points_reward = serializers.IntegerField()
     source = serializers.CharField()
 
