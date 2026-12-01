@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { configApi } from '../api/config.api';
 import { requestsApi } from '../api/requests.api';
-import { BadgePill } from '../components/ui/BadgePill';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
@@ -94,32 +93,29 @@ export function LandingPage({ onOpenInstall }: LandingPageProps) {
 
         <div className="scroll screen-enter">
           <div className="home-hero">
-            <span className="eyebrow">{config.city} · Еда объединяет</span>
             <h1>
-              Меньше отходов.
-              <br />
-              Больше добрых связей.
+              <span className="hero-accent">Спасаем</span> еду в {config.city_prepositional} —
+              кормим людей и <span className="hero-accent">помогаем</span> фермерам
             </h1>
             <p className="muted">
-              Передавайте еду людям и на переработку, получайте бонусы за подтверждённый вклад.
+              Передавайте еду людям и на переработку — давайте дадим ей вторую жизнь и получим
+              бонусы от партнёров.
             </p>
           </div>
 
-          <div className="hero-visual">
-            <div className="column hero-caption">
-              <strong>
-                Хорошая еда
-                <br />
-                нужна кому-то
-              </strong>
-              <BadgePill icon="heart">Каждая порция важна</BadgePill>
+          <div className="hero-card">
+            <div className="hero-card-top">
+              <div className="hero-card-copy">
+                <span className="hero-card-eyebrow">ПОДЕЛИТЕСЬ ТЕПЛОМ</span>
+                <p>Хорошая еда нужна кому-то</p>
+              </div>
+              <img className="hero-card-photo" src="/assets/plov.jpg" alt="Домашний плов" />
             </div>
-            <img src="/assets/plov.jpg" alt="Домашний плов" />
+            <Button icon="plus" onClick={() => go('create')}>
+              Отдать еду
+            </Button>
           </div>
 
-          <Button icon="plus" onClick={() => go('create')}>
-            Отдать еду
-          </Button>
           <Button variant="secondary" icon="map" onClick={() => go('map')}>
             Карта заявок
           </Button>

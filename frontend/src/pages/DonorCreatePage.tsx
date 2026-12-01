@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { requestsApi } from '../api/requests.api';
 import { LocationPickerMap } from '../components/map/LocationPickerMap';
-import { CategoryBadge } from '../components/ui/BadgePill';
+import { BadgePill, CategoryBadge } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
@@ -187,10 +187,19 @@ export function DonorCreatePage() {
     return (
       <div className="shell">
         <article className="screen" data-screen="verdict" aria-busy={busy}>
-          <ScreenHeader title="Проверьте результат" subtitle="Предварительная оценка" backRoute="create" />
+          <ScreenHeader
+            title="Проверьте результат"
+            subtitle={isNotFood ? 'Шаг 3 из 3 · Проверьте фото' : 'Шаг 3 из 3 · Еда готова к спасению'}
+            backRoute="create"
+          />
 
           <div className="scroll content narrow screen-enter">
-            {photoUrl && <img className="food-photo" src={photoUrl} alt="Фото еды" />}
+            {photoUrl && (
+              <div className="photo-wrap">
+                <img className="food-photo" src={photoUrl} alt="Фото еды" />
+                <BadgePill icon="sparkles">Предварительная оценка ИИ</BadgePill>
+              </div>
+            )}
 
             {isNotFood && (
               <div
@@ -261,8 +270,10 @@ export function DonorCreatePage() {
             {!isNotFood && (
               <div className="reward-strip">
                 <Icon name="gift" size="large" />
-                <strong>+{analysis.points_reward} баллов</strong>
-                <span>после забора</span>
+                <div className="column gap4">
+                  <strong>+{analysis.points_reward} баллов</strong>
+                  <span>после подтверждения забора</span>
+                </div>
               </div>
             )}
 

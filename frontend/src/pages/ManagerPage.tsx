@@ -3,6 +3,7 @@ import { managerApi } from '../api/manager.api';
 import { BadgePill } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
 import { Modal } from '../components/ui/Modal';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -84,44 +85,93 @@ export function ManagerPage() {
     return <Skeleton />;
   }
 
+  const totalDeliveries = team.reduce((acc, v) => acc + (v.delivered_count || 0), 0);
+
   return (
     <div className="shell">
       <article className="screen" data-screen={routeName} aria-busy={busy}>
-        <ScreenHeader title="Моя организация" subtitle={org?.name || 'Команда'} />
+        <ScreenHeader title="Моя организация" subtitle="Команда, с которой меняется город" />
 
         <div className="scroll screen-enter">
           <div className="card">
+            <div className="row">
+              <div className="icon-box">
+                <Icon name="users" />
+              </div>
+              <span className="org-eyebrow">Волонтёрское движение</span>
+            </div>
             <h2>{org?.name || ''}</h2>
-            <p>Волонтёров: {team.length}</p>
+            <BadgePill icon="shield-check">Верифицированная организация</BadgePill>
+            <div className="org-stat">
+              <div>
+                <strong className="number">{team.length}</strong>
+                <p className="caption muted">волонтёров</p>
+              </div>
+              <div>
+                <strong className="number">{totalDeliveries}</strong>
+                <p className="caption muted">доставок</p>
+              </div>
+            </div>
           </div>
 
           <Button icon="plus" disabled={busy} onClick={() => go('invite')}>
             Добавить волонтёра
           </Button>
 
+          <div className="row between">
+            <h3>Ваша команда</h3>
+            <span className="caption muted">{team.length} чел.</span>
+          </div>
+
           <div className="request-list">
             {team.length > 0 ? (
-              team.map(v => (
-                <div key={v.id} className="card volunteer">
-                  <h3>{v.full_name}</h3>
-                  <p>{[v.email, v.phone].filter(Boolean).join(' · ')}</p>
-                  <div className="row wrap">
-                    <BadgePill tone={v.is_active ? 'green' : 'red'} icon="shield-check">
-                      {v.is_active && v.is_verified ? 'Верифицирован' : 'Доступ отозван'}
-                    </BadgePill>
-                    <span>{v.delivered_count} доставок</span>
+              team.map((v, idx) => {
+                const initials =
+                  v.full_name
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map(p => p.charAt(0).toUpperCase())
+                    .join('') || 'В';
+                const avatarTone = idx % 3 === 1 ? ' pink' : idx % 3 === 2 ? ' blue' : '';
+                return (
+                  <div key={v.id} className="card volunteer">
+                    <div className="row">
+                      <span className={`avatar${avatarTone}`}>{initials}</span>
+                      <div className="column gap4 fill">
+                        <h3>{v.full_name}</h3>
+                        <p className="caption muted">
+                          {[v.email, v.phone].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="row between wrap">
+                      <span className="caption muted">{v.delivered_count} доставок</span>
+                      <BadgePill
+                        tone={v.is_active ? 'green' : 'red'}
+                        icon={v.is_active ? 'circle-check' : 'x'}
+                      >
+                        {v.is_active ? 'Активен' : 'Доступ отозван'}
+                      </BadgePill>
+                    </div>
+                    <div className="row between wrap">
+                      <span className="caption muted">
+                        {v.is_verified ? 'Верифицирован' : 'На проверке'}
+                      </span>
+                      <Button
+                        variant={v.is_active ? 'danger' : 'secondary'}
+                        disabled={busy}
+                        style={{ width: 'auto', minHeight: 36, height: 36, padding: '0 12px', fontSize: 12 }}
+                        onClick={() => {
+                          void handleToggleVolunteer(v);
+                        }}
+                      >
+                        {v.is_active ? 'Отозвать доступ' : 'Вернуть доступ'}
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    variant={v.is_active ? 'danger' : 'secondary'}
-                    disabled={busy}
-                    onClick={() => {
-                      void handleToggleVolunteer(v);
-                    }}
-                  >
-                    {v.is_active ? 'Отозвать доступ' : 'Вернуть доступ'}
-                  </Button>
-                </div>
-              ))
+                );
+              })
             ) : (
               <EmptyState message="Добавьте первого волонтёра." />
             )}
