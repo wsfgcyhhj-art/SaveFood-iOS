@@ -25,13 +25,19 @@ class Command(BaseCommand):
             name='Эко-движение «Чистый Бишкек» (демо)',
             defaults={'contact_phone': '', 'description': 'Демонстрационная организация.'},
         )
+        demo_phones = {
+            'donor': '+996 555 000 101',
+            'volunteer': '+996 555 000 102',
+            'business': '+996 555 000 201',
+        }
         users = {}
         for role, name in [('donor', 'Демо Отправитель'), ('volunteer', 'Демо Волонтёр'),
                            ('manager', 'Демо Менеджер'), ('admin', 'Демо Администратор'),
                            ('business', 'Тойкана / Ресторан «Ала-Тоо»'), ('farmer', 'Эко-ферма «Чуй-Агро»')]:
             user, created = User.objects.get_or_create(
                 email=f"{'b2b' if role == 'business' else role}@demo.savefood.test",
-                defaults={'full_name': name, 'role': role, 'is_email_verified': True,
+                defaults={'full_name': name, 'role': role, 'phone': demo_phones.get(role, ''),
+                          'is_email_verified': True,
                           'is_verified': role != 'donor', 'is_staff': role == 'admin',
                           'is_superuser': role == 'admin',
                           'organization': org if role in ('volunteer', 'manager') else None,
@@ -45,6 +51,9 @@ class Command(BaseCommand):
                 else:
                     user.set_unusable_password()
                 user.save(update_fields=['password'])
+            elif not user.phone and role in demo_phones:
+                user.phone = demo_phones[role]
+                user.save(update_fields=['phone'])
             users[role] = user
         if not org.manager_id:
             org.manager = users['manager']
@@ -83,10 +92,14 @@ class Command(BaseCommand):
             food, created = FoodRequest.objects.get_or_create(donor=users['donor'], title=title, defaults={
                 'description': description, 'weight_kg': weight, 'latitude': lat, 'longitude': lng,
                 'address': 'Бишкек, демонстрационный адрес', 'pickup_time_window': 'По договорённости',
+                'contact_phone': demo_phones['donor'],
                 'ai_category': category, 'final_category': category, 'food_type': 'Демо-продукты',
                 'ai_comment': 'Демонстрационные данные. Нужен осмотр волонтёра.',
                 'points_reward': calculate_points_reward(category, weight),
             })
+            if not created and not food.contact_phone:
+                food.contact_phone = demo_phones['donor']
+                food.save(update_fields=['contact_phone'])
             photo = Path(settings.BASE_DIR) / 'frontend/assets/plov.jpg'
             if created and photo.exists() and category == 'EDIBLE':
                 with photo.open('rb') as image:

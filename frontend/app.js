@@ -9,29 +9,43 @@ import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, na
 
 if (location.pathname === '/login' && !location.hash) history.replaceState(null, '', '/#auth');
 if (location.pathname === '/auth/google/callback') history.replaceState(null, '', '/#auth');
+if (/^\/requests\/(\d+)\/?$/.test(location.pathname) && !location.hash) history.replaceState(null, '', '/#request/' + RegExp.$1);
 
 const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
 const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
 const steps = Object.keys(labels);
+const initialForm = (phone = '') => ({
+  title: '', description: '', weight_kg: '1', portions: '', expiry_info: '', storage_conditions: '',
+  contact_phone: phone || '', address: '', pickup_time_window: '', latitude: '42.874600', longitude: '74.569800',
+});
 const state = {
   achievements: { badges: [] }, leaders: [], telegram: { notifications: [] }, telegramModal: false, business: {}, analytics: {}, farmer: {}, incoming: [], posKey: '',
-  weeklyKg: 5, recent: [], copied: false,
+  weeklyKg: 5, recent: [], copied: false, returnHash: '',
   me: null, stats: {}, requests: [], mine: [], rewards: [], coupons: [], points: [], team: [], org: null,
   demo: false, filter: 'all', query: '', selected: null, food: null, analysis: null, coupon: null,
   file: null, photoUrl: '', busy: false, error: '', message: '', authMode: 'login', email: '',
-  form: { title: '', description: '', weight_kg: '1', portions: '', expiry_info: '', storage_conditions: '',
-    address: '', pickup_time_window: '', latitude: '42.874600', longitude: '74.569800' },
+  form: initialForm(),
 };
+function resetCreateForm() {
+  if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+  state.file = null; state.photoUrl = ''; state.analysis = null; state.editId = null;
+  state.form = initialForm(state.me?.phone || '');
+}
 let maps = [], version = 0, poll, toastTimer, loadedHash = null, lastRenderedHash = null;
 const route = () => (location.hash.slice(1) || 'home').split('/');
 const go = (name, id = '') => {
-  if (id && ['inspection', 'delivery'].includes(name)) state.food = null;
+  if (id && ['inspection', 'delivery', 'request'].includes(name)) state.food = null;
   const hash = name + (id ? '/' + id : '');
   if (location.hash === '#' + hash) load(); else location.hash = hash;
 };
-const category = food => badge(food.final_category === 'RECYCLING' ? 'На переработку' : 'Съедобно', food.final_category === 'RECYCLING' ? 'amber' : '', food.final_category === 'RECYCLING' ? 'recycle' : 'leaf');
+const telHref = phone => String(phone || '').replace(/[^\d+]/g, '');
+const twoGisPoint = f => `https://2gis.kg/bishkek/geo/${f.longitude},${f.latitude}`;
+const osmPoint = f => `https://www.openstreetmap.org/?mlat=${f.latitude}&mlon=${f.longitude}#map=16/${f.latitude}/${f.longitude}`;
+const category = food => food.final_category === 'NOT_FOOD'
+  ? badge('Не является едой', 'red', 'x')
+  : badge(food.final_category === 'RECYCLING' ? 'На переработку' : 'Съедобно', food.final_category === 'RECYCLING' ? 'amber' : '', food.final_category === 'RECYCLING' ? 'recycle' : 'leaf');
 const image = food => food.photo ? `<img class="food-photo" src="${esc(food.photo)}" alt="${esc(food.title || 'Фото еды')}">` : `<div class="request-thumb">${icon('package')}</div>`;
-const textField = (label, name, type = 'text', required = true) => `<label class="field"><span>${esc(label)}</span><input class="input" name="${name}" type="${type}" value="${esc(state.form[name] || '')}" ${type === 'number' ? 'step="any"' : ''} ${required ? 'required' : ''}></label>`;
+const textField = (label, name, type = 'text', required = true, placeholder = '') => `<label class="field"><span>${esc(label)}</span><input class="input" name="${name}" type="${type}" value="${esc(state.form[name] || '')}" ${placeholder ? `placeholder="${esc(placeholder)}"` : ''} ${type === 'number' ? 'step="any"' : ''} ${required ? 'required' : ''}></label>`;
 const statusLine = food => `<div class="status-line" role="img" aria-label="Статус: ${labels[food.status]}">${steps.map((s, i) => `<span class="${i <= steps.indexOf(food.status) ? 'done' : ''}"></span>`).join('')}</div>`;
 const balance = () => `<div class="card balance"><span>Ваш баланс</span><strong data-testid="balance">${state.me?.points_balance ?? 0} баллов</strong><small>Баллы начисляются после подтверждения забора</small></div>`;
 const empty = message => `<div class="card empty"><p>${esc(message)}</p></div>`;
@@ -75,6 +89,7 @@ function create() {
     ${textField('Название еды', 'title')}${textField('Описание и состав', 'description')}
     <div class="form-grid">${textField('Вес, кг', 'weight_kg', 'number')}${textField('Количество порций', 'portions', 'number', false)}</div>
     ${textField('Дата приготовления / срок годности', 'expiry_info')}${textField('Условия хранения', 'storage_conditions')}
+    ${textField('Контактный телефон', 'contact_phone', 'tel', true, '+996 XXX XXX XXX')}
     ${textField('Адрес в Бишкеке', 'address')}${textField('Время забора', 'pickup_time_window')}
     <p class="caption muted">Укажите точку на карте или введите координаты</p><div id="pick-map" class="map-canvas" aria-label="Место забора"></div>
     <div class="form-grid">${textField('Широта', 'latitude', 'number')}${textField('Долгота', 'longitude', 'number')}</div>
@@ -84,12 +99,16 @@ function create() {
 function verdict() {
   const a = state.analysis;
   if (!a) return empty('Сначала загрузите фото и выполните анализ.') + button('Создать заявку', 'create');
+  const isNotFood = a.is_food === false || a.ai_category === 'NOT_FOOD';
+  const mismatch = !isNotFood && a.photo_matches_description === false;
   return header('Проверьте результат', 'Предварительная оценка', 'create') + `<div class="scroll content narrow"><img class="food-photo" src="${esc(state.photoUrl)}" alt="Фото еды">
-    <div class="card">${category({ final_category: a.ai_category })}<h3>${esc(a.food_type)}</h3><div class="verdict-metrics"><strong>${a.ai_category==='EDIBLE'?'~'+(Number(state.form.weight_kg)*2.5).toFixed(1)+' кг CO₂':'Эффект переработки не рассчитан'}</strong><small>Ориентировочный эффект для съедобной еды. Не оценка безопасности.</small></div><p class="caption muted">Уверенность: API не передаёт численную оценку. Нужен осмотр волонтёра.</p><p>${esc(a.ai_comment)}</p><p class="caption muted">${a.source === 'gemini' ? 'Gemini Vision: фото и описание' : 'Локальный fallback: анализ описания'}</p></div>
-    <div class="reward-strip">${icon('gift', 'large')}<strong>+${a.points_reward} баллов</strong><span>после забора</span></div>
-    <div class="card"><h3>${esc(state.form.title)}</h3><p>${esc(state.form.address)}</p><p>${esc(state.form.pickup_time_window)}</p></div>
+    ${isNotFood ? `<div class="verdict-alert verdict-alert--danger" role="alert" data-testid="not-food-banner">${icon('x')}<div><strong>На фото не обнаружена еда.</strong> Загрузите чёткое фото продукта или блюда</div></div>` : ''}
+    ${mismatch ? `<div class="verdict-alert verdict-alert--warning" role="status" data-testid="mismatch-banner">${icon('sparkles')}<div><strong>Фото не совпадает с описанием.</strong> ИИ оценил реальный объект на снимке — проверьте данные перед публикацией.</div></div>` : ''}
+    <div class="card">${category({ final_category: isNotFood ? 'NOT_FOOD' : a.ai_category })}<h3>${esc(a.food_type)}</h3>${isNotFood ? '' : `<div class="verdict-metrics"><strong>${a.ai_category==='EDIBLE'?'~'+(Number(state.form.weight_kg)*2.5).toFixed(1)+' кг CO₂':'Эффект переработки не рассчитан'}</strong><small>Ориентировочный эффект для съедобной еды. Не оценка безопасности.</small></div><p class="caption muted">Уверенность: API не передаёт численную оценку. Нужен осмотр волонтёра.</p>`}<p>${esc(a.ai_comment)}</p><p class="caption muted">${a.source === 'gemini' ? 'Gemini Vision: фото и описание' : 'Локальный fallback: анализ описания'}</p></div>
+    ${isNotFood ? '' : `<div class="reward-strip">${icon('gift', 'large')}<strong>+${a.points_reward} баллов</strong><span>после забора</span></div>`}
+    <div class="card"><h3>${esc(state.form.title)}</h3><p>${esc(state.form.address)}</p><p>${esc(state.form.pickup_time_window)}</p>${state.form.contact_phone ? `<p class="caption">${esc(state.form.contact_phone)}</p>` : ''}</div>
     ${note('Окончательная категория и баллы определяются сервером. Волонтёр проверяет состояние еды.')}</div>
-    <footer class="screen-footer">${button('Опубликовать заявку', 'publish', '', 'arrow-right')}${button('Изменить данные', 'create', 'ghost')}</footer>`;
+    <footer class="screen-footer">${button('Опубликовать заявку', 'publish', '', 'arrow-right', isNotFood ? 'disabled aria-disabled="true"' : '')}${button(isNotFood ? 'Загрузить другое фото' : 'Изменить данные', 'create', 'ghost')}</footer>`;
 }
 
 function filters() {
@@ -107,9 +126,65 @@ function requestCard(r, tracker = false) {
   return `<div class="card request" data-request-id="${r.id}">${image(r)}<h3>${esc(r.title || 'Заявка #' + r.id)} · ${r.weight_kg} кг</h3>
     <div class="row wrap">${category(r)}${badge(labels[r.status], 'neutral', 'clock')}</div>${statusLine(r)}
     <p>${esc(r.description)}</p><p class="caption muted">${esc(r.address)} · ${esc(r.pickup_time_window)}</p><p class="caption">${r.points_awarded ? 'Начислено' : 'За забор'}: ${r.points_reward} баллов</p>
+    ${button('Подробнее', 'request:' + r.id, 'ghost', 'chevron-right')}
     ${isVolunteer && r.status === 'CREATED' ? button('Показать маршрут','route:'+r.id,'secondary') : ''}${isVolunteer && r.status === 'CREATED' ? button('Взять заявку', 'accept:' + r.id, '', 'arrow-right') : ''}
     ${isVolunteer && mine && ['ACCEPTED', 'PICKED_UP'].includes(r.status) ? button(r.status === 'ACCEPTED' ? 'Осмотр и забор' : 'Продолжить доставку', (r.status === 'ACCEPTED' ? 'inspection:' : 'delivery:') + r.id, '', 'route') : ''}
     ${tracker && r.donor === state.me?.id && r.status === 'CREATED' ? `<div class="row">${button('Редактировать', 'edit:' + r.id, 'secondary')}${button('Отменить заявку', 'cancel:' + r.id, 'danger')}</div>` : ''}</div>`;
+}
+
+function requestDetail() {
+  const f = state.food;
+  const backRoute = state.me?.role === 'donor' ? 'tracker' : 'map';
+  if (!f) return header('Заявка', '', backRoute) + `<div class="scroll content narrow">${empty('Заявка не найдена или была удалена.')}${button('На карту заявок', 'map', 'secondary')}</div>`;
+  const isVolunteer = state.me?.role === 'volunteer';
+  const mine = f.volunteer === state.me?.id;
+  const target = nearest(f)[0];
+  const phone = (f.contact_phone || '').trim();
+  let footerHtml = '';
+  if (isVolunteer && f.status === 'CREATED' && f.donor !== state.me.id) {
+    footerHtml = button('Взять заявку', 'accept:' + f.id, '', 'arrow-right');
+  } else if (isVolunteer && mine && f.status === 'ACCEPTED') {
+    footerHtml = button('Осмотр и забор', 'inspection:' + f.id, '', 'check');
+  } else if (isVolunteer && mine && f.status === 'PICKED_UP') {
+    footerHtml = button('Перейти к доставке', 'delivery:' + f.id, '', 'route');
+  } else if (!state.me && f.status === 'CREATED') {
+    footerHtml = button('Войти, чтобы взять заявку', 'login-request:' + f.id, '', 'user');
+  } else if (state.me?.id === f.donor && f.status === 'CREATED') {
+    footerHtml = `<div class="row">${button('Редактировать', 'edit:' + f.id, 'secondary')}${button('Отменить заявку', 'cancel:' + f.id, 'danger')}</div>`;
+  }
+  return header('Заявка #' + f.id, labels[f.status] || f.status, backRoute) + `<div class="scroll content narrow">
+    ${f.photo ? `<img class="food-photo food-photo--detail" src="${esc(f.photo)}" alt="${esc(f.title || 'Фото еды')}">` : `<div class="request-thumb request-thumb--detail">${icon('package', 'large')}</div>`}
+    <div class="card">
+      <h2>${esc(f.title || 'Заявка #' + f.id)}</h2>
+      <div class="row wrap">${category(f)}${badge(labels[f.status] || f.status, 'neutral', 'clock')}${badge(f.weight_kg + ' кг', 'blue', 'package')}</div>
+      ${statusLine(f)}
+      <p>${esc(f.description)}</p>
+      <div class="detail-meta">
+        <div class="detail-meta-row"><span>Вес</span><strong>${esc(f.weight_kg)} кг${f.portions ? ` · ${esc(f.portions)} порц.` : ''}</strong></div>
+        <div class="detail-meta-row"><span>Адрес</span><strong>${esc(f.address)}</strong></div>
+        <div class="detail-meta-row"><span>Окно забора</span><strong>${esc(f.pickup_time_window || 'По договорённости')}</strong></div>
+        ${f.expiry_info ? `<div class="detail-meta-row"><span>Срок / дата</span><strong>${esc(f.expiry_info)}</strong></div>` : ''}
+        ${f.storage_conditions ? `<div class="detail-meta-row"><span>Хранение</span><strong>${esc(f.storage_conditions)}</strong></div>` : ''}
+        <div class="detail-meta-row"><span>Телефон отправителя</span><strong>${phone ? `<a class="phone-link" href="tel:${esc(telHref(phone))}">${icon('phone', 'small')}<span>${esc(phone)}</span></a>` : 'Не указан'}</strong></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Вердикт ИИ</h3>
+      <div class="row wrap">${category(f)}<strong>${esc(f.food_type || 'Продукты питания')}</strong></div>
+      <p>${esc(f.ai_comment || 'Оценка ИИ предварительная. Нужен осмотр волонтёра.')}</p>
+      <p class="caption">${f.points_awarded ? 'Начислено' : 'Награда за забор'}: ${f.points_reward} баллов</p>
+    </div>
+    <div class="card">
+      <h3>Маршрут и карта</h3>
+      <div id="detail-map" class="map-canvas" aria-label="Карта точки забора"></div>
+      ${target ? `<p class="caption muted">Ближайшая точка приёма: ${esc(target.name)} (~${target.distance.toFixed(1)} км по прямой)</p>` : ''}
+      <div class="detail-links">
+        <a class="inline-link" href="${target ? twoGis(f, target) : twoGisPoint(f)}" target="_blank" rel="noopener">${target ? 'Построить маршрут в 2GIS ↗' : 'Открыть точку в 2GIS ↗'}</a>
+        <a class="inline-link" href="${osmPoint(f)}" target="_blank" rel="noopener">Открыть в OpenStreetMap ↗</a>
+      </div>
+    </div>
+    ${note('Волонтёр осматривает состояние еды при заборе и подтверждает передачу.')}
+  </div>${footerHtml ? `<footer class="screen-footer">${footerHtml}</footer>` : navbar(backRoute)}`;
 }
 
 function mapScreen() {
@@ -136,7 +211,9 @@ function nearest(food, excludeFarmer = false) {
 function inspection() {
   const f = state.food;
   if (!f) return empty('Заявка не найдена.');
+  const phone = (f.contact_phone || '').trim();
   return header('Проверка при заборе', 'Заявка #' + f.id, 'delivery') + `<div class="scroll content narrow">${image(f)}<h2>${esc(f.title)}</h2><p>${esc(f.description)}</p><p>${esc(f.address)}</p>
+    ${phone ? `<a class="phone-link" href="tel:${esc(telHref(phone))}">${icon('phone', 'small')}<span>${esc(phone)}</span></a>` : ''}
     <div class="card">${category(f)}<p>${esc(f.ai_comment)}</p><p>Вес: ${f.weight_kg} кг · ${esc(f.storage_conditions)}</p><p>${esc(f.expiry_info)}</p></div>
     <label class="field"><span>Категория после осмотра</span><select id="final-category" class="input"><option value="EDIBLE" ${f.final_category === 'EDIBLE' ? 'selected' : ''}>Съедобно</option><option value="RECYCLING" ${f.final_category === 'RECYCLING' ? 'selected' : ''}>На переработку</option></select></label>
     ${note('Подтверждайте забор только после осмотра и фактической передачи еды.')}</div>
@@ -242,6 +319,7 @@ function render() {
   else if (name === 'verdict') content = verdict();
   else if (name === 'analyzing') content = header('Проверяем еду') + `<div class="scroll center"><div class="vision-scanner"><img src="${esc(state.photoUrl)}" alt="Анализируемое фото"><span class="scan-line"></span></div>${icon('loader-circle', 'spinner')}<h2>Анализируем фото и описание…</h2><p>Gemini Vision анализирует свежесть, состав и упаковку…</p></div>`;
   else if (name === 'map' || name === 'list') content = mapScreen();
+  else if (name === 'request') content = requestDetail();
   else if (name === 'inspection') content = inspection();
   else if (name === 'delivery') content = id ? delivery() : tracker(true);
   else if (name === 'tracker') content = tracker();
@@ -311,6 +389,18 @@ function mountMaps() {
     const target=deliverable.find(p=>p.id===f.selectedPoint)||deliverable[0];if(target){L.polyline([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{color:'#16A34A',dashArray:'7 9',weight:4}).addTo(map);map.fitBounds([[Number(f.latitude),Number(f.longitude)],[Number(target.latitude),Number(target.longitude)]],{padding:[30,30],animate:false});}
     deliverable.forEach(p => L.circleMarker([Number(p.latitude), Number(p.longitude)], { color: '#0284C7' }).addTo(map).bindTooltip(esc(p.name)));
   }
+  if (document.querySelector('#detail-map') && state.food) {
+    const f = state.food, pos = [Number(f.latitude), Number(f.longitude)];
+    const map = makeMap('detail-map', pos, 15);
+    pin(L, pos, f.final_category).addTo(map).bindTooltip(esc(f.title || 'Место забора'));
+    const target = nearest(f)[0];
+    if (target) {
+      const dst = [Number(target.latitude), Number(target.longitude)];
+      pin(L, dst, 'POINT').addTo(map).bindTooltip(esc(target.name));
+      L.polyline([pos, dst], { color: '#16A34A', dashArray: '7 9', weight: 4 }).addTo(map);
+      map.fitBounds([pos, dst], { padding: [30, 30], animate: false });
+    }
+  }
 }
 
 async function load() {
@@ -332,9 +422,11 @@ async function load() {
     if (['map', 'list'].includes(name)) [data.requests, data.points] = await Promise.all([all('requests/'), all('dropoff-points/')]);
     if (name === 'tracker' || name === 'delivery' && !id) data.mine = await all('requests/my/');
     if (['inspection', 'delivery'].includes(name) && id) [data.food, data.points] = await Promise.all([api(`requests/${id}/`), all('dropoff-points/')]);
+    if (name === 'request' && id) [data.food, data.points] = await Promise.all([api(`requests/${id}/`).catch(() => null), all('dropoff-points/')]);
     if (['rewards', 'qr'].includes(name)) [data.rewards, data.coupons] = await Promise.all([all('rewards/'), api('rewards/my/')]);
     if (['manager', 'invite'].includes(name)) [data.team, data.org] = await Promise.all([all('manager/volunteers/'), api('manager/volunteers/my-organization/')]);
     if (current !== version) return;
+    if (name === 'create' && !state.editId && !state.form.contact_phone && data.me?.phone) state.form.contact_phone = data.me.phone;
     if(data.achievements){if(state.badgeOwner===data.me?.id && data.achievements.badges.some(b=>b.earned&&!state.achievements.badges.find(old=>old.id===b.id)?.earned))celebrate();state.badgeOwner=data.me?.id;}
     Object.assign(state, data);
     loadedHash = location.hash;
@@ -385,7 +477,7 @@ async function action(value) {
   const [name, id] = value.split(':');
   state.error = '';
   if (name === 'copy-code') { await work(async()=>{await navigator.clipboard.writeText(state.coupon.qr_code_token);state.copied=true;state.message='Код скопирован.';}); return; }
-  if (name === 'preset') { await work(async()=>{const presets={plov:['Свежий плов и самса','Свежий плов, приготовлен сегодня'],bread:['Выпечка из пекарни','Свежий хлеб и выпечка'],scraps:['Овощные очистки для фермы','Овощные очистки, только для компоста и корма']}; const item=presets[id];if(!item)throw Error('Неизвестный образец');const r=await fetch('/assets/'+id+'.jpg');if(!r.ok)throw Error('Фото недоступно');await selectPhoto(new File([await r.blob()],id+'.jpg',{type:'image/jpeg'}));Object.assign(state.form,{title:item[0],description:item[1],weight_kg:'3',expiry_info:'Сегодня; осмотр при заборе',storage_conditions:'Требует подтверждения отправителем',address:'Бишкек, проспект Чуй (демо)',pickup_time_window:'По договорённости'});state.message='Демо-образец выбран. Проверьте адрес и условия перед публикацией.';});document.querySelector('#food-form')?.requestSubmit();return;}
+  if (name === 'preset') { await work(async()=>{const presets={plov:['Свежий плов и самса','Свежий плов, приготовлен сегодня'],bread:['Выпечка из пекарни','Свежий хлеб и выпечка'],scraps:['Овощные очистки для фермы','Овощные очистки, только для компоста и корма']}; const item=presets[id];if(!item)throw Error('Неизвестный образец');const r=await fetch('/assets/'+id+'.jpg');if(!r.ok)throw Error('Фото недоступно');await selectPhoto(new File([await r.blob()],id+'.jpg',{type:'image/jpeg'}));Object.assign(state.form,{title:item[0],description:item[1],weight_kg:'3',expiry_info:'Сегодня; осмотр при заборе',storage_conditions:'Требует подтверждения отправителем',contact_phone:state.form.contact_phone||state.me?.phone||'+996 555 000 101',address:'Бишкек, проспект Чуй (демо)',pickup_time_window:'По договорённости'});state.message='Демо-образец выбран. Проверьте адрес и условия перед публикацией.';});document.querySelector('#food-form')?.requestSubmit();return;}
   if(name==='route'){state.selected=Number(id);render();document.querySelector('#requests-map,#farmer-map')?.scrollIntoView({block:'center'});return;}
   if (name === 'print-certificate') { window.print(); return; }
   if (name === 'close-telegram') { state.telegramModal = false; render(); return; }
@@ -408,19 +500,33 @@ async function action(value) {
   if (name === 'auth-mode') { state.authMode = id; state.error = ''; render(); return; }
   if (name === 'filter') { state.filter = id; render(); return; }
   if (name === 'close-qr') { state.coupon = null; render(); return; }
-  if (name === 'inspection' || name === 'delivery') { go(name, id); return; }
+  if (name === 'inspection' || name === 'delivery' || name === 'request') { go(name, id); return; }
+  if (name === 'login-request') { state.returnHash = 'request/' + id; go('auth'); return; }
   if (name === 'coupon') { state.coupon = state.coupons.find(c => c.id === Number(id)); render(); return; }
   if (!['demo', 'logout', 'demo-photo', 'publish', 'accept', 'pickup', 'finish', 'redeem', 'revoke', 'activate', 'edit', 'cancel'].includes(name)) { go(name); return; }
   await work(async () => {
-    if (name === 'demo') { state.posKey = ''; state.telegramModal = false; setTokens(await api('auth/demo/', { method: 'POST', body: { role: id }, auth: false })); state.me = await api('users/me/'); go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]); }
-    if (name === 'logout') { state.posKey = ''; state.telegramModal = false; setTokens(); state.me = null; go('auth'); }
+    if (name === 'demo') {
+      state.posKey = ''; state.telegramModal = false;
+      setTokens(await api('auth/demo/', { method: 'POST', body: { role: id }, auth: false }));
+      state.me = await api('users/me/');
+      resetCreateForm();
+      const targetHash = state.returnHash; state.returnHash = '';
+      if (targetHash) { const [rName, rId] = targetHash.split('/'); go(rName, rId); }
+      else go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
+    }
+    if (name === 'logout') { state.posKey = ''; state.telegramModal = false; state.returnHash = ''; setTokens(); state.me = null; resetCreateForm(); go('auth'); }
     if (name === 'demo-photo') { const response = await fetch('/assets/plov.jpg'); if (!response.ok) throw new Error('Фото недоступно.'); await selectPhoto(new File([await response.blob()], 'demo-food.jpg', { type: 'image/jpeg' })); }
     if (name === 'publish') {
       if (!state.file || !state.analysis) throw new Error('Сначала загрузите фото и выполните анализ.');
+      if (state.analysis.is_food === false || state.analysis.ai_category === 'NOT_FOOD') {
+        throw new Error('На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.');
+      }
       const body = new FormData(); for (const [k, v] of Object.entries(state.form)) if (v !== '') body.set(k, v);
       body.set('photo', state.file);
       await api(state.editId ? `requests/${state.editId}/` : 'requests/', { method: state.editId ? 'PATCH' : 'POST', body });
-      state.editId = null; state.analysis = null; state.message = 'Заявка сохранена. Статус — Создана.'; go('tracker');
+      resetCreateForm();
+      state.message = 'Заявка сохранена. Статус — Создана.';
+      go('tracker');
     }
     if (name === 'accept') { await api(`requests/${id}/accept/`, { method: 'PATCH' }); go('inspection', id); }
     if (name === 'pickup') { const final_category = document.querySelector('#final-category').value; await api(`requests/${id}/pickup/`, { method: 'PATCH', body: { final_category } }); go('delivery', id); }
@@ -429,11 +535,12 @@ async function action(value) {
     if (['revoke', 'activate'].includes(name)) { await api(`manager/volunteers/${id}/${name}/`, { method: 'PATCH' }); await load(); }
     if (name === 'edit') {
       const f = await api(`requests/${id}/`); for (const key of Object.keys(state.form)) state.form[key] = f[key] ?? '';
+      if (!state.form.contact_phone && state.me?.phone) state.form.contact_phone = state.me.phone;
       state.editId = f.id; state.analysis = null;
       if (f.photo) { const r = await fetch(f.photo); await selectPhoto(new File([await r.blob()], 'food.jpg', { type: r.headers.get('Content-Type') || 'image/jpeg' })); }
       go('create');
     }
-    if (name === 'cancel') { await api(`requests/${id}/`, { method: 'DELETE' }); state.message = 'Заявка отменена.'; await load(); }
+    if (name === 'cancel') { await api(`requests/${id}/`, { method: 'DELETE' }); state.message = 'Заявка отменена.'; if (route()[0] === 'request') go('tracker'); else await load(); }
   }, ['demo', 'logout', 'redeem', 'accept', 'pickup'].includes(name));
 }
 
@@ -484,7 +591,14 @@ document.addEventListener('submit', e => {
     state.email = data.email;
     if (state.authMode === 'register') { await api('auth/register/', { method: 'POST', body: data, auth: false }); state.authMode = 'verify'; state.message = 'Введите код из письма. В локальном demo он выводится в лог Celery.'; render(); }
     else if (state.authMode === 'verify') { await api('auth/verify-email/', { method: 'POST', body: data, auth: false }); state.authMode = 'login'; state.message = 'Email подтверждён. Войдите с паролем.'; render(); }
-    else { setTokens(await api('auth/login/', { method: 'POST', body: data, auth: false })); state.me = await api('users/me/'); go({ donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]); }
+    else {
+      setTokens(await api('auth/login/', { method: 'POST', body: data, auth: false }));
+      state.me = await api('users/me/');
+      resetCreateForm();
+      const targetHash = state.returnHash; state.returnHash = '';
+      if (targetHash) { const [rName, rId] = targetHash.split('/'); go(rName, rId); }
+      else go({ donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
+    }
   });
   if (e.target.id === 'invite-form') work(async () => { await api('manager/volunteers/', { method: 'POST', body: data }); state.message = 'Волонтёр добавлен в организацию.'; go('manager'); });
 });

@@ -56,11 +56,13 @@ class RequestPermissionsTests(APITestCase):
         self.client.force_authenticate(self.donor)
         payload = {'description': 'Овощные очистки для компоста', 'weight_kg': '3.00',
                    'latitude': '42.87', 'longitude': '74.59', 'address': 'Бишкек',
+                   'contact_phone': '+996 555 123 456',
                    'points_reward': 999999, 'points_awarded': True, 'reward_points': 999999,
                    'ai_category': 'EDIBLE', 'final_category': 'EDIBLE', 'ai_comment': 'hacked', 'food_type': 'hacked'}
         r = self.client.post('/api/v1/requests/', payload)
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['final_category'], 'RECYCLING')
+        self.assertEqual(r.data['contact_phone'], '+996 555 123 456')
         self.assertEqual(r.data['points_reward'], calculate_points_reward('RECYCLING', 3))
         self.assertFalse(r.data['points_awarded'])
         r = self.client.patch(f"/api/v1/requests/{r.data['id']}/", {'weight_kg': '4.00', 'points_reward': 999999, 'points_awarded': True})
@@ -150,6 +152,8 @@ class RequestPermissionsTests(APITestCase):
         with patch('apps.requests.ai_service.requests.post') as post:
             r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий плов', 'weight_kg': 3})
             self.assertEqual(r.data['source'], 'fallback'); post.assert_not_called()
+            self.assertTrue(r.data['is_food'])
+            self.assertTrue(r.data['photo_matches_description'])
         with override_settings(GEMINI_API_KEY='test-key'):
             with patch('apps.requests.ai_service.requests.post', side_effect=requests.Timeout):
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий плов'})
@@ -157,17 +161,107 @@ class RequestPermissionsTests(APITestCase):
             image = io.BytesIO(); Image.new('RGB', (2, 2)).save(image, 'PNG')
             response = Mock()
             response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
-                '{"food_type":"Овощи","ai_category":"RECYCLING","ai_comment":"Для компоста","points_reward":999999}'}]}}]}
+                '{"is_food":true,"photo_matches_description":true,"food_type":"Овощи","ai_category":"RECYCLING","ai_comment":"Для компоста","points_reward":999999}'}]}}]}
             with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Овощи', 'weight_kg': 3,
                     'photo': SimpleUploadedFile('food.png', image.getvalue(), content_type='image/png')}, format='multipart')
                 self.assertEqual(r.data['source'], 'gemini')
+                self.assertTrue(r.data['is_food'])
+                self.assertTrue(r.data['photo_matches_description'])
                 self.assertEqual(r.data['points_reward'], calculate_points_reward('RECYCLING', 3))
                 self.assertIn('inline_data', post.call_args.kwargs['json']['contents'][0]['parts'][1])
+                self.assertIn('system_instruction', post.call_args.kwargs['json'])
             response.json.return_value = {'candidates': [{'content': {'parts': [{'text': '{}'}]}}]}
             with patch('apps.requests.ai_service.requests.post', return_value=response):
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Плов'})
                 self.assertEqual(r.data['source'], 'fallback')
+
+    def test_non_food_analysis_returns_not_food_and_blocks_request_creation(self):
+        self.client.force_authenticate(self.donor)
+        image = io.BytesIO(); Image.new('RGB', (4, 4)).save(image, 'PNG')
+        response = Mock()
+        response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
+            '{"is_food":false,"photo_matches_description":false,"food_type":"Человек","ai_category":"RECYCLING","ai_comment":"На предоставленном изображении отсутствует еда.","points_reward":50}'}]}}]}
+        with override_settings(GEMINI_API_KEY='test-key'):
+            with patch('apps.requests.ai_service.requests.post', return_value=response):
+                analyze_resp = self.client.post('/api/v1/ai/analyze-food/', {
+                    'description': 'Напитки', 'weight_kg': 2,
+                    'photo': SimpleUploadedFile('selfie.png', image.getvalue(), content_type='image/png'),
+                }, format='multipart')
+                self.assertEqual(analyze_resp.status_code, 200, analyze_resp.data)
+                self.assertFalse(analyze_resp.data['is_food'])
+                self.assertFalse(analyze_resp.data['photo_matches_description'])
+                self.assertEqual(analyze_resp.data['ai_category'], 'NOT_FOOD')
+                self.assertEqual(analyze_resp.data['points_reward'], 0)
+
+                count_before = FoodRequest.objects.count()
+                create_resp = self.client.post('/api/v1/requests/', {
+                    'title': 'Напитки', 'description': 'Напитки', 'weight_kg': '2.00',
+                    'latitude': '42.874600', 'longitude': '74.569800',
+                    'address': 'Бишкек, Чуй 120', 'contact_phone': '+996 555 123 456',
+                    'photo': SimpleUploadedFile('selfie2.png', image.getvalue(), content_type='image/png'),
+                }, format='multipart')
+                self.assertEqual(create_resp.status_code, 400, create_resp.data)
+                self.assertEqual(FoodRequest.objects.count(), count_before)
+
+    def test_photo_mismatch_returns_flag_and_system_prompt_enforces_photo_priority(self):
+        self.client.force_authenticate(self.donor)
+        image = io.BytesIO(); Image.new('RGB', (4, 4)).save(image, 'PNG')
+        response = Mock()
+        response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
+            '{"is_food":true,"photo_matches_description":false,"food_type":"Уличная еда / выпечка","ai_category":"EDIBLE","ai_comment":"Описание указывает напитки, но на фото видна выпечка без заводской упаковки.","points_reward":70}'}]}}]}
+        with override_settings(GEMINI_API_KEY='test-key'):
+            with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
+                r = self.client.post('/api/v1/ai/analyze-food/', {
+                    'description': 'Напитки', 'weight_kg': 2,
+                    'photo': SimpleUploadedFile('streetfood.png', image.getvalue(), content_type='image/png'),
+                }, format='multipart')
+                self.assertEqual(r.status_code, 200)
+                self.assertTrue(r.data['is_food'])
+                self.assertFalse(r.data['photo_matches_description'])
+                self.assertEqual(r.data['ai_category'], 'EDIBLE')
+                sys_text = post.call_args.kwargs['json']['system_instruction']['parts'][0]['text']
+                self.assertIn('АБСОЛЮТНЫЙ ПРИОРИТЕТ ИЗОБРАЖЕНИЯ', sys_text)
+                self.assertIn('photo_matches_description', sys_text)
+
+    @override_settings(FRONTEND_URL='https://82.27.77.11.sslip.io')
+    def test_contact_phone_required_saved_and_telegram_notification_contains_links(self):
+        from apps.impact.models import NotificationLog
+        self.client.force_authenticate(self.donor)
+        base_payload = {
+            'title': 'Свежий плов',
+            'description': 'Домашний плов в контейнерах',
+            'weight_kg': '3.50',
+            'latitude': '42.874600',
+            'longitude': '74.569800',
+            'address': 'Бишкек, ул. Киевская 100',
+            'pickup_time_window': 'Сегодня 18:00-20:00',
+        }
+        missing_phone = self.client.post('/api/v1/requests/', base_payload)
+        self.assertEqual(missing_phone.status_code, 400)
+        self.assertIn('contact_phone', missing_phone.data)
+
+        invalid_phone = self.client.post('/api/v1/requests/', {**base_payload, 'contact_phone': 'нет телефона'})
+        self.assertEqual(invalid_phone.status_code, 400)
+        self.assertIn('contact_phone', invalid_phone.data)
+
+        created = self.client.post('/api/v1/requests/', {**base_payload, 'contact_phone': '+996 555 112 233'})
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data['contact_phone'], '+996 555 112 233')
+        req_id = created.data['id']
+        saved = FoodRequest.objects.get(pk=req_id)
+        self.assertEqual(saved.contact_phone, '+996 555 112 233')
+
+        log = NotificationLog.objects.get(user=self.volunteer, food_request=saved, event='CREATED')
+        self.assertIn('3.50 кг', log.text)
+        self.assertIn('Съедобно', log.text)
+        self.assertIn('Домашний плов в контейнерах', log.text)
+        self.assertIn('Бишкек, ул. Киевская 100', log.text)
+        self.assertIn('Сегодня 18:00-20:00', log.text)
+        self.assertIn('+996 555 112 233', log.text)
+        self.assertIn(f'https://82.27.77.11.sslip.io/#request/{req_id}', log.text)
+        self.assertIn('https://2gis.kg/bishkek/geo/74.569800,42.874600', log.text)
+        self.assertIn('https://www.openstreetmap.org/?mlat=42.874600&mlon=74.569800', log.text)
 
 
 class ConcurrentRewardsTests(TransactionTestCase):

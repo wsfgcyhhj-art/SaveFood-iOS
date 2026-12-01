@@ -19,7 +19,36 @@ FOOD_TYPE_KEYWORDS = {
 }
 
 
+GEMINI_SYSTEM_PROMPT = (
+    "Ты строгая экспертная ИИ-система проекта SaveFood по визуальной проверке еды.\n"
+    "ОБЯЗАТЕЛЬНЫЕ ПРАВИЛА:\n"
+    "1. АБСОЛЮТНЫЙ ПРИОРИТЕТ ИЗОБРАЖЕНИЯ НАД ТЕКСТОМ: если приложена фотография, анализируй В ПЕРВУЮ ОЧЕРЕДЬ то, что реально и буквально видно на снимке. "
+    "Текстовое описание пользователя может быть ошибочным или неверным — никогда не верь тексту, если он противоречит фотографии.\n"
+    "2. ЖЁСТКАЯ ПРОВЕРКА НАЛИЧИЯ ЕДЫ (is_food): если на фотографии люди, селфи, лицо, пустые руки, животные, мебель, техника, пейзаж, документы, пустая посуда или любой непищевой объект и на снимке нет реально различимой еды или напитков — "
+    "ОБЯЗАТЕЛЬНО верни is_food: false, ai_category: \"NOT_FOOD\", photo_matches_description: false, points_reward: 0.\n"
+    "3. ЗАПРЕТ НА ДОДУМЫВАНИЕ: описывай ТОЛЬКО видимые на снимке факты. "
+    "Никогда не пиши, что продукт «запечатан», «герметично упакован», «свежий» или «имеет длительный срок годности», если ненарушенная упаковка и её целостность не видны явно на снимке.\n"
+    "4. ПРОВЕРКА СООТВЕТСТВИЯ ФОТО И ТЕКСТА (photo_matches_description): сравни реальный объект на фото с текстом пользователя. "
+    "Если на фото изображена ДРУГАЯ еда (например, в тексте «Напитки», а на фото выпечка, фастфуд, уличная еда или готовое блюдо), "
+    "ставь is_food: true, photo_matches_description: false, в food_type укажи реальный вид еды с фото, "
+    "в ai_comment прямо укажи несоответствие между описанием и фото и оценивай ИСКЛЮЧИТЕЛЬНО реальный объект на фото.\n"
+    "5. КАТЕГОРИЯ (ai_category): строго одно из трёх значений:\n"
+    "- \"NOT_FOOD\" — если is_food == false (на фото нет еды или напитков).\n"
+    "- \"EDIBLE\" — если на фото реальная еда/напитки без видимых признаков порчи.\n"
+    "- \"RECYCLING\" — если на фото реальная еда с видимыми признаками порчи, плесени, гниения, объедки, очистки или пищевые отходы для компоста/корма животным.\n\n"
+    "Верни строго один JSON-объект с обязательными полями:\n"
+    "- is_food: boolean\n"
+    "- photo_matches_description: boolean\n"
+    "- food_type: строка на русском (реальный тип еды с фото или «Не является едой»)\n"
+    "- ai_category: \"EDIBLE\" | \"RECYCLING\" | \"NOT_FOOD\"\n"
+    "- ai_comment: краткое фактическое обоснование на русском (1-2 предложения) без додумывания невидимых свойств\n"
+    "- points_reward: целое число (0 если is_food == false, иначе от 30 до 300)"
+)
+
+
 def calculate_points_reward(category: str, weight_kg: float) -> int:
+    if category == 'NOT_FOOD':
+        return 0
     weight = max(float(weight_kg or 1.0), 0.5)
     base = 40 if category == 'EDIBLE' else 25
     per_kg = 20 if category == 'EDIBLE' else 12
@@ -50,6 +79,8 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
         )
 
     return {
+        'is_food': True,
+        'photo_matches_description': True,
         'food_type': detected_type,
         'ai_category': category,
         'ai_comment': comment,
@@ -65,19 +96,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     if not api_key or api_key == 'your-gemini-api-key':
         return fallback_analyze_food(description, weight_kg)
 
-    prompt = (
-        "Ты экспертная ИИ-система проекта SaveFood по оценке состояния еды. "
-        "Проанализируй описание и фото еды (если передано) и верни строго JSON-объект со следующими полями:\n"
-        "- food_type: строка на русском (категория еды, например: Выпечка, Горячие блюда, Овощи и фрукты, Молочные продукты и т.д.)\n"
-        "- ai_category: строго одно из двух значений: \"EDIBLE\" (если еда съедобна для людей) или \"RECYCLING\" (если еда испорчена, черствая, обрезки, на компост или корм животным)\n"
-        "- ai_comment: краткое обоснование на русском языке (1-2 предложения)\n"
-        "- points_reward: целое число бонусных баллов (от 30 до 300 в зависимости от объёма и состояния)\n\n"
-        f"Описание от пользователя: {description}\n"
-        f"Указанный вес (кг): {weight_kg}"
-    )
-
-    parts = [{'text': prompt}]
-
+    image_part = None
     if image_file is not None:
         try:
             image_file.seek(0)
@@ -86,21 +105,32 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             mime_type, _ = mimetypes.guess_type(getattr(image_file, 'name', 'photo.jpg'))
             if not mime_type:
                 mime_type = 'image/jpeg'
-            parts.append({
+            image_part = {
                 'inline_data': {
                     'mime_type': mime_type,
                     'data': base64.b64encode(image_bytes).decode('utf-8'),
                 }
-            })
+            }
         except Exception:
-            pass
+            image_part = None
+
+    prompt = (
+        f"Фотография приложена: {'ДА — изображение имеет абсолютный приоритет над текстом.' if image_part else 'НЕТ — фото не передано, не утверждай визуальные факты.'}\n"
+        f"Описание от пользователя (может не совпадать с фото): {description}\n"
+        f"Указанный вес (кг): {weight_kg}"
+    )
+
+    parts = [{'text': prompt}]
+    if image_part is not None:
+        parts.append(image_part)
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
+        'system_instruction': {'parts': [{'text': GEMINI_SYSTEM_PROMPT}]},
         'contents': [{'parts': parts}],
         'generationConfig': {
             'responseMimeType': 'application/json',
-            'temperature': 0.2,
+            'temperature': 0.1,
         },
     }
 
@@ -118,21 +148,51 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             .get('content', {})
             .get('parts', [{}])[0]
             .get('text', '')
-        )
+        ).strip()
+        if raw_text.startswith('```'):
+            raw_text = raw_text.strip('`').removeprefix('json').strip()
         parsed = json.loads(raw_text)
-        ai_category = str(parsed['ai_category']).upper()
-        if ai_category not in ('EDIBLE', 'RECYCLING'):
+
+        is_food = parsed.get('is_food')
+        if not isinstance(is_food, bool):
+            raise ValueError('Missing is_food boolean')
+
+        photo_matches_description = parsed.get('photo_matches_description')
+        if not isinstance(photo_matches_description, bool):
+            if not is_food:
+                photo_matches_description = False
+            else:
+                raise ValueError('Missing photo_matches_description boolean')
+
+        ai_category = str(parsed.get('ai_category') or '').strip().upper()
+        if not is_food or ai_category == 'NOT_FOOD':
+            is_food = False
+            photo_matches_description = False
+            ai_category = 'NOT_FOOD'
+        elif ai_category not in ('EDIBLE', 'RECYCLING'):
             raise ValueError('Invalid category')
-        if not isinstance(parsed.get('food_type'), str) or not parsed['food_type'].strip():
-            raise ValueError('Missing food type')
-        if not isinstance(parsed.get('ai_comment'), str) or not parsed['ai_comment'].strip():
-            raise ValueError('Missing comment')
+
+        food_type = str(parsed.get('food_type') or '').strip()
+        if not food_type:
+            if not is_food:
+                food_type = 'Не является едой'
+            else:
+                raise ValueError('Missing food type')
+
+        ai_comment = str(parsed.get('ai_comment') or '').strip()
+        if not ai_comment:
+            if not is_food:
+                ai_comment = 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.'
+            else:
+                raise ValueError('Missing comment')
 
         points_reward = calculate_points_reward(ai_category, weight_kg)
         return {
-            'food_type': str(parsed.get('food_type') or 'Продукты питания'),
+            'is_food': is_food,
+            'photo_matches_description': photo_matches_description,
+            'food_type': food_type,
             'ai_category': ai_category,
-            'ai_comment': str(parsed.get('ai_comment') or 'Оценка выполнена успешно.'),
+            'ai_comment': ai_comment,
             'points_reward': points_reward,
             'source': 'gemini',
         }
