@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import time
 import requests
 from django.conf import settings
 from django.core.cache import cache
@@ -236,42 +237,59 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     if image_part is not None:
         parts.append(image_part)
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    generation_config = {
+    candidate_models = list(dict.fromkeys([
+        model,
+        'gemini-3-flash-preview',
+    ]))
+    base_generation_config = {
         'responseMimeType': 'application/json',
         'temperature': 0.1,
     }
-    if model.startswith('gemini-3'):
-        generation_config['thinkingConfig'] = {'thinkingLevel': 'MINIMAL'}
-    payload = {
+    payload_base = {
         'system_instruction': {'parts': [{'text': GEMINI_SYSTEM_PROMPT}]},
         'contents': [{'parts': parts}],
-        'generationConfig': generation_config,
     }
 
     try:
         response = None
-        for attempt in range(2):
-            try:
-                response = requests.post(
-                    url,
-                    params={'key': api_key},
-                    json=payload,
-                    timeout=14,
-                )
-                if response.status_code in (429, 500, 502, 503, 504) and attempt == 0:
-                    continue
+        for idx, candidate_model in enumerate(candidate_models):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+            generation_config = dict(base_generation_config)
+            if candidate_model.startswith('gemini-3'):
+                generation_config['thinkingConfig'] = {'thinkingLevel': 'MINIMAL'}
+            payload = {**payload_base, 'generationConfig': generation_config}
+            max_attempts = 2 if idx == 0 else 1
+            for attempt in range(max_attempts):
+                try:
+                    response = requests.post(
+                        url,
+                        params={'key': api_key},
+                        json=payload,
+                        timeout=12,
+                    )
+                    if response.status_code == 200:
+                        break
+                    if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < max_attempts:
+                        time.sleep(0.5)
+                        continue
+                    break
+                except requests.Timeout:
+                    if attempt + 1 < max_attempts:
+                        continue
+                    response = None
+                    break
+            if response is not None and response.status_code == 200:
                 break
-            except requests.Timeout:
-                if attempt == 1:
-                    raise
+            if response is not None and response.status_code not in (404, 429, 500, 502, 503, 504):
+                break
+        if response is None:
+            raise requests.Timeout('Gemini request timed out across candidate models')
         response.raise_for_status()
         data = response.json()
-        raw_text = (
-            data.get('candidates', [{}])[0]
-            .get('content', {})
-            .get('parts', [{}])[0]
-            .get('text', '')
+        parts_list = data.get('candidates', [{}])[0].get('content', {}).get('parts', [])
+        raw_text = next(
+            (pt.get('text', '') for pt in parts_list if isinstance(pt, dict) and not pt.get('thought') and pt.get('text')),
+            '',
         ).strip()
         if raw_text.startswith('```'):
             raw_text = raw_text.strip('`').removeprefix('json').strip()
