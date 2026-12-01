@@ -34,7 +34,7 @@ export function RequestCard({
   return (
     <div className="card request" data-request-id={food.id}>
       {food.photo ? (
-        <img className="food-photo" src={food.photo} alt={food.title || 'Фото еды'} />
+        <img className="food-photo" src={food.photo} alt={food.title || 'Фото еды'} loading="lazy" decoding="async" />
       ) : (
         <div className="request-thumb">
           <Icon name="package" />
