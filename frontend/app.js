@@ -6,14 +6,16 @@ import './app.css';
 import './polish.css';
 import { api, all, hasSession, setTokens } from './api.js';
 import { ICONS, ICON_NAMES, esc, icon, button, badge, note, field, BrandLogo, nav, header } from './ui.js';
+import { loadAdminData, renderAdminScreen, mountAdminMap, handleAdminAction, handleAdminInput, handleAdminChange, handleAdminSubmit } from './admin.js';
+import { initNativeShell, dismissSplash, haptic, nativeState, checkApkAvailable, triggerPwaInstall, getInstallUrl, renderInstallModal } from './native.js';
 
 if (location.pathname === '/login' && !location.hash) history.replaceState(null, '', '/#auth');
 if (location.pathname === '/auth/google/callback') history.replaceState(null, '', '/#auth');
 if (/^\/requests\/(\d+)\/?$/.test(location.pathname) && !location.hash) history.replaceState(null, '', '/#request/' + RegExp.$1);
 
-const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена' };
+const labels = { CREATED: 'Создана', ACCEPTED: 'Принята', PICKED_UP: 'Забрана', DELIVERED: 'Доставлена', CANCELLED: 'Отменена' };
 const roles = { donor: 'Отправитель', volunteer: 'Волонтёр', manager: 'Менеджер', admin: 'Администратор', business: 'B2B · Рестораны и Тойканы', farmer: 'Фермер / Переработчик' };
-const steps = Object.keys(labels);
+const steps = ['CREATED', 'ACCEPTED', 'PICKED_UP', 'DELIVERED'];
 const initialForm = (phone = '') => ({
   title: '', description: '', weight_kg: '1', portions: '', expiry_info: '', storage_conditions: '',
   contact_phone: phone || '', address: '', pickup_time_window: '', latitude: '42.874600', longitude: '74.569800',
@@ -31,7 +33,7 @@ function resetCreateForm() {
   state.file = null; state.photoUrl = ''; state.analysis = null; state.editId = null;
   state.form = initialForm(state.me?.phone || '');
 }
-let maps = [], version = 0, poll, toastTimer, loadedHash = null, lastRenderedHash = null;
+let maps = [], version = 0, poll, toastTimer, loadedHash = null, lastRenderedHash = null, lastScreenName = null;
 const route = () => (location.hash.slice(1) || 'home').split('/');
 const go = (name, id = '') => {
   if (id && ['inspection', 'delivery', 'request'].includes(name)) state.food = null;
@@ -59,10 +61,11 @@ function navbar(active) {
 
 function home() {
   const s = state.stats;
-  return `<header class="screen-header">${BrandLogo()}${button(state.me ? roles[state.me.role] : 'Войти', state.me ? 'profile' : 'auth', 'ghost', 'user')}</header>
+  return `<header class="screen-header">${BrandLogo()}<div class="header-actions"><button type="button" class="button secondary app-download-pill" data-action="open-install" data-testid="header-install-btn" aria-label="Скачать приложение">${icon('download', 'small')}<span><span class="hide-xs">Скачать </span>приложение</span></button>${button(state.me ? roles[state.me.role] : 'Войти', state.me ? 'profile' : 'auth', 'ghost', 'user')}</div></header>
     <div class="scroll"><div class="home-hero"><span class="eyebrow">Бишкек · Еда объединяет</span><h1>Меньше отходов.<br>Больше добрых связей.</h1><p class="muted">Передавайте еду людям и на переработку, получайте бонусы за подтверждённый вклад.</p></div>
     <div class="hero-visual"><div class="column hero-caption"><strong>Хорошая еда<br>нужна кому-то</strong>${badge('Каждая порция важна', '', 'heart')}</div><img src="/assets/plov.jpg" alt="Домашний плов"></div>
     ${button('Отдать еду', 'create', '', 'plus')}${button('Карта заявок', 'map', 'secondary', 'map')}
+    <div class="card install-banner"><div class="column gap4"><h3>Мобильное приложение SaveFood</h3><p>Установите Android APK или PWA на главный экран — работает как нативное приложение.</p></div>${button('Скачать приложение', 'open-install', '', 'smartphone', 'data-testid="home-install-btn"')}</div>
     <div class="card"><h3>Живой импакт платформы</h3><div class="metrics"><div class="metric"><strong>${s.saved_edible_weight_kg || 0} кг</strong><p>еды спасено</p></div><div class="metric"><strong>${s.recycled_weight_kg || 0} кг</strong><p>на переработку</p></div><div class="metric"><strong>${s.total_requests || 0}</strong><p>заявок</p></div></div></div>
     <section class="card impact-calculator"><span class="eyebrow">Ваш маленький шаг — большой эффект</span><h3>Сколько кг еды в неделю спасает ваш дом или заведение?</h3><label><strong id="weekly-value">${state.weeklyKg} кг</strong><input id="impact-slider" type="range" min="2" max="100" value="${state.weeklyKg}" aria-label="Килограммы в неделю"></label><div id="impact-result">${impactResult()}</div><small>Оценка за 52 недели: порция 400 г, CO₂ ×2.5, баллы ~10/кг. Фактическую награду определяет сервер.</small></section><section><h3>Бишкек спасает еду прямо сейчас</h3><div class="rescue-feed">${state.recent.map(r=>`<div class="card"><strong>${esc(r.title || 'Партия еды')} · ${r.weight_kg} кг</strong><p>${esc(r.address)}</p><small>${Math.max(0,Math.floor((Date.now()-new Date(r.updated_at))/60000))} мин назад · ${labels[r.status]}</small></div>`).join('') || empty('Здесь появятся первые спасённые партии.')}</div></section>${note('Оценка ИИ предварительная. Волонтёр осматривает еду перед забором.')}</div>${navbar('home')}`;
 }
@@ -256,7 +259,7 @@ function inviteModal() {
 }
 
 function profile() {
-  return header('Мой профиль', roles[state.me.role]) + `<div class="scroll content narrow"><div class="card"><h2>${esc(state.me.full_name)}</h2><p>${esc(state.me.email)}</p><p>${esc(state.me.organization_name || '')}</p>${state.me.is_verified ? badge('Верифицирован', '', 'shield-check') : ''}</div>${balance()}${achievements()}${telegramButton()}${['business', 'farmer'].includes(state.me.role) ? button('Открыть кабинет', state.me.role, 'secondary') : ''}${button('Сменить аккаунт', 'logout', 'secondary', 'log-out')}</div>${navbar('profile')}`;
+  return header('Мой профиль', roles[state.me.role]) + `<div class="scroll content narrow"><div class="card"><h2>${esc(state.me.full_name)}</h2><p>${esc(state.me.email)}</p><p>${esc(state.me.organization_name || '')}</p>${state.me.is_verified ? badge('Верифицирован', '', 'shield-check') : ''}</div>${balance()}${achievements()}${telegramButton()}${state.me.role === 'admin' || state.me.is_staff ? button('Открыть Command Center', 'admin', 'secondary', 'shield-check') : ''}${['business', 'farmer'].includes(state.me.role) ? button('Открыть кабинет', state.me.role, 'secondary') : ''}${button('Скачать приложение', 'open-install', 'ghost', 'smartphone')}${button('Сменить аккаунт', 'logout', 'secondary', 'log-out')}</div>${navbar('profile')}`;
 }
 
 function achievements() {
@@ -305,13 +308,15 @@ function certificate() {
 }
 
 function render() {
-  const previousScroll=lastRenderedHash===location.hash ? document.querySelector('.screen>.scroll')?.scrollTop || 0 : 0;
+  const previousScroll = lastRenderedHash === location.hash ? (document.querySelector('.screen > .scroll, .admin-scroll')?.scrollTop || 0) : 0;
   if (loadedHash !== location.hash) {
     document.querySelector('#app').innerHTML = state.error ? `<div role="alert">${esc(state.error)}</div>` : skeleton();
     return;
   }
   maps.forEach(m => { m.stop(); m.remove(); }); maps = [];
   const [name, id] = route();
+  const screenChanged = Boolean(lastScreenName && lastScreenName !== name);
+  lastScreenName = name;
   let content;
   if (name === 'home') content = home();
   else if (name === 'auth') content = auth();
@@ -329,16 +334,24 @@ function render() {
   else if (name === 'business') content = business();
   else if (name === 'farmer') content = farmer();
   else if (name === 'certificate') content = certificate();
-  else if (name === 'admin') content = header('Администрирование') + `<div class="scroll content narrow"><p>Организации, заявки, точки приёма и награды доступны в Django Admin.</p><a class="inline-link" href="/admin/" target="_blank" rel="noopener">Открыть админку ↗</a>${note('Для Django Admin нужен отдельный staff-аккаунт с паролем. Demo-вход выдаёт JWT для API.')}${button('Профиль', 'profile', 'secondary')}</div>${navbar('admin')}`;
+  else if (name === 'admin') content = renderAdminScreen(state.me);
   else content = home();
-  document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="${esc(name)}" aria-busy="${state.busy}">${state.error ? `<div class="app-message error" role="alert">${esc(state.error)}</div>` : state.message ? `<div class="app-message" role="status">${esc(state.message)}</div>` : ''}${content}${name === 'invite' ? inviteModal() : ''}${state.coupon ? qrModal() : ''}${state.telegramModal ? telegramModal() : ''}</article></div>`;
+  document.querySelector('#app').innerHTML = `<div class="shell"><article class="screen" data-screen="${esc(name)}" aria-busy="${state.busy}">${state.error ? `<div class="app-message error" role="alert">${esc(state.error)}</div>` : state.message ? `<div class="app-message" role="status">${esc(state.message)}</div>` : ''}${content}${name === 'invite' ? inviteModal() : ''}${state.coupon ? qrModal() : ''}${state.telegramModal ? telegramModal() : ''}${nativeState.installModal ? renderInstallModal() : ''}</article></div>`;
+  if (screenChanged) document.querySelector('.screen > .scroll, .admin-workspace')?.classList.add('screen-enter');
   if (state.busy) document.querySelectorAll('button').forEach(b => { b.disabled = true; });
   document.querySelector('#live').textContent = state.error || state.message || document.querySelector('h2,h1')?.textContent || '';
   mountMaps();
-  const scroller=document.querySelector('.screen>.scroll');if(scroller)scroller.scrollTop=previousScroll;lastRenderedHash=location.hash;
+  const scroller = document.querySelector('.screen > .scroll, .admin-scroll');
+  if (scroller) scroller.scrollTop = previousScroll;
+  lastRenderedHash = location.hash;
   if (state.coupon) QRCode.toCanvas(document.querySelector('#coupon-qr'), state.coupon.qr_code_token, { width: 200, margin: 2 }).catch(showError);
+  if (nativeState.installModal) {
+    const installQr = document.querySelector('#install-app-qr');
+    if (installQr) QRCode.toCanvas(installQr, getInstallUrl(), { width: 180, margin: 2, color: { dark: '#0F1F17', light: '#FFFFFF' } }).catch(showError);
+  }
   const dialog = document.querySelector('[role="dialog"]');
-  dialog?.querySelector('button,input')?.focus();
+  dialog?.querySelector('button,input,a[href]')?.focus();
+  dismissSplash();
 }
 
 function makeMap(id, center = [42.8746, 74.5698], zoom = 13) {
@@ -401,6 +414,7 @@ function mountMaps() {
       map.fitBounds([pos, dst], { padding: [30, 30], animate: false });
     }
   }
+  mountAdminMap(L, makeMap);
 }
 
 async function load() {
@@ -413,7 +427,9 @@ async function load() {
     data.me = hasSession() ? await api('users/me/') : null;
     if (current !== version) return;
     const required = { create: ['donor'], verdict: ['donor'], analyzing: ['donor'], tracker: ['donor'], rewards: ['donor'], qr: ['donor'], inspection: ['volunteer'], delivery: ['volunteer'], manager: ['manager'], invite: ['manager'], admin: ['admin'], business: ['business'], certificate: ['business'], farmer: ['farmer'], profile: Object.keys(roles) };
-    if (required[name] && !required[name].includes(data.me?.role)) { state.me = data.me; state.message = 'Войдите под подходящей ролью.'; go('auth'); return; }
+    const isAdminUser = data.me?.role === 'admin' || data.me?.is_staff;
+    if (required[name] && !(name === 'admin' && isAdminUser) && !required[name].includes(data.me?.role)) { state.me = data.me; state.message = 'Войдите под подходящей ролью.'; go('auth'); return; }
+    if (name === 'admin') await loadAdminData(id);
     if (['profile', 'tracker', 'delivery', 'business', 'farmer'].includes(name) && data.me) [data.achievements, data.leaders, data.telegram] = await Promise.all([api('achievements/'), api('leaderboard/'), api('telegram/link/')]);
     if (['business', 'certificate'].includes(name)) [data.business, data.analytics, data.mine] = await Promise.all([api('business/profile/'), api('business/analytics/'), all('requests/my/')]);
     if (name === 'farmer') [data.farmer, data.incoming,data.points] = await Promise.all([api('farmer/profile/'), api('farmer/incoming/'),all('dropoff-points/')]);
@@ -476,6 +492,16 @@ async function selectPhoto(file) {
 async function action(value) {
   const [name, id] = value.split(':');
   state.error = '';
+  if (name === 'open-install') {
+    nativeState.installModal = true;
+    nativeState.pwaHint = '';
+    render();
+    checkApkAvailable().then(() => { if (nativeState.installModal) render(); });
+    return;
+  }
+  if (name === 'close-install') { nativeState.installModal = false; render(); return; }
+  if (name === 'install-pwa') { await triggerPwaInstall(); render(); return; }
+  if (await handleAdminAction(value, { work, render, setMessage: msg => { state.message = msg; } })) return;
   if (name === 'copy-code') { await work(async()=>{await navigator.clipboard.writeText(state.coupon.qr_code_token);state.copied=true;state.message='Код скопирован.';}); return; }
   if (name === 'preset') { await work(async()=>{const presets={plov:['Свежий плов и самса','Свежий плов, приготовлен сегодня'],bread:['Выпечка из пекарни','Свежий хлеб и выпечка'],scraps:['Овощные очистки для фермы','Овощные очистки, только для компоста и корма']}; const item=presets[id];if(!item)throw Error('Неизвестный образец');const r=await fetch('/assets/'+id+'.jpg');if(!r.ok)throw Error('Фото недоступно');await selectPhoto(new File([await r.blob()],id+'.jpg',{type:'image/jpeg'}));Object.assign(state.form,{title:item[0],description:item[1],weight_kg:'3',expiry_info:'Сегодня; осмотр при заборе',storage_conditions:'Требует подтверждения отправителем',contact_phone:state.form.contact_phone||state.me?.phone||'+996 555 000 101',address:'Бишкек, проспект Чуй (демо)',pickup_time_window:'По договорённости'});state.message='Демо-образец выбран. Проверьте адрес и условия перед публикацией.';});document.querySelector('#food-form')?.requestSubmit();return;}
   if(name==='route'){state.selected=Number(id);render();document.querySelector('#requests-map,#farmer-map')?.scrollIntoView({block:'center'});return;}
@@ -512,7 +538,7 @@ async function action(value) {
       resetCreateForm();
       const targetHash = state.returnHash; state.returnHash = '';
       if (targetHash) { const [rName, rId] = targetHash.split('/'); go(rName, rId); }
-      else go({ donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
+      else go(state.me.role === 'admin' || state.me.is_staff ? 'admin' : { donor: 'create', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
     }
     if (name === 'logout') { state.posKey = ''; state.telegramModal = false; state.returnHash = ''; setTokens(); state.me = null; resetCreateForm(); go('auth'); }
     if (name === 'demo-photo') { const response = await fetch('/assets/plov.jpg'); if (!response.ok) throw new Error('Фото недоступно.'); await selectPhoto(new File([await response.blob()], 'demo-food.jpg', { type: 'image/jpeg' })); }
@@ -546,13 +572,15 @@ async function action(value) {
 
 document.addEventListener('click', e => {
   const control = e.target.closest('[data-action]');
-  if (control && !control.disabled) { e.preventDefault(); action(control.dataset.action); }
+  if (control && !control.disabled) { e.preventDefault(); haptic(12); action(control.dataset.action); }
 });
 document.addEventListener('input', e => {
+  if (handleAdminInput(e)) return;
   if(e.target.id==='impact-slider'){state.weeklyKg=Number(e.target.value);document.querySelector('#weekly-value').textContent=state.weeklyKg+' кг';document.querySelector('#impact-result').innerHTML=impactResult();}
   if (e.target.closest('#food-form') && e.target.name in state.form) { state.form[e.target.name] = e.target.value; state.analysis = null; }
 });
 document.addEventListener('change', async e => {
+  if (handleAdminChange(e)) return;
   if (e.target.id === 'food-photo') {
     if(state.busy)return;state.busy=true;e.target.disabled=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{await selectPhoto(e.target.files[0]);const form=document.querySelector('#food-form');if(form){let preview=form.querySelector('[alt="Выбранное фото еды"]');if(!preview){preview=document.createElement('img');preview.className='food-photo';preview.alt='Выбранное фото еды';form.prepend(preview);}preview.src=state.photoUrl;}}
@@ -570,6 +598,8 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
+  haptic(12);
+  if (handleAdminSubmit(e, { work, setMessage: msg => { state.message = msg; } })) return;
   const formData = new FormData(e.target);
   const data = Object.fromEntries(formData);
   if (e.target.id === 'batch-form') { work(async () => { await api('business/batches/', { method: 'POST', body: data }); await load(); state.message = 'Партия опубликована на карте.'; }); return; }
@@ -597,20 +627,21 @@ document.addEventListener('submit', e => {
       resetCreateForm();
       const targetHash = state.returnHash; state.returnHash = '';
       if (targetHash) { const [rName, rId] = targetHash.split('/'); go(rName, rId); }
-      else go({ donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
+      else go(state.me.role === 'admin' || state.me.is_staff ? 'admin' : { donor: 'tracker', volunteer: 'map', manager: 'manager', admin: 'admin', business: 'business', farmer: 'farmer' }[state.me.role]);
     }
   });
   if (e.target.id === 'invite-form') work(async () => { await api('manager/volunteers/', { method: 'POST', body: data }); state.message = 'Волонтёр добавлен в организацию.'; go('manager'); });
 });
 document.addEventListener('keydown', e => {
   const modal = document.querySelector('[role="dialog"]'); if (!modal) return;
-  if (e.key === 'Escape') { state.coupon = null; state.telegramModal = false; if (route()[0] === 'invite') go('manager'); else render(); }
+  if (e.key === 'Escape') { state.coupon = null; state.telegramModal = false; nativeState.installModal = false; if (route()[0] === 'invite') go('manager'); else render(); }
   if (e.key === 'Tab') {
     const fields = [...modal.querySelectorAll('button:not(:disabled),input,a[href],select')], first = fields[0], last = fields.at(-1);
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 });
+initNativeShell(render);
 window.addEventListener('hashchange', load);
 Promise.all(ICON_NAMES.map(async name => {
   const r = await fetch(`/assets/icons/${name}.svg`); if (!r.ok) throw new Error('Не удалось загрузить иконки.'); ICONS[name] = await r.text();

@@ -2,11 +2,11 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#16A34A">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SaveFood">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -15,9 +15,18 @@
   <link rel="alternate icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/build/app.css">
+  <style>.app-splash{position:fixed;inset:0;z-index:3000;background:#0F1F17;color:#fff;display:flex;align-items:center;justify-content:center}</style>
   <script src="/build/app.js" defer></script>
 </head>
 <body>
+  <div id="app-splash" class="app-splash" aria-hidden="true">
+    <div class="app-splash-inner">
+      <img class="app-splash-logo" src="/favicon.svg" width="76" height="76" alt="">
+      <strong class="app-splash-title">SaveFood</strong>
+      <span class="app-splash-sub">Спасение еды · Бишкек</span>
+      <div class="app-splash-pulse" aria-hidden="true"><span></span><span></span><span></span></div>
+    </div>
+  </div>
   <main id="app"><p class="loading-screen">Загружаем SaveFood…</p></main>
   <div id="live" class="sr-only" aria-live="polite"></div>
 </body>

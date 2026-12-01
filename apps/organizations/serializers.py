@@ -17,7 +17,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'contact_phone', 'description',
             'manager', 'manager_email', 'manager_name',
-            'is_active', 'volunteers_count', 'created_at', 'updated_at',
+            'is_active', 'is_verified', 'volunteers_count', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'volunteers_count']
 

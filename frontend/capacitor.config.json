@@ -1,0 +1,20 @@
+{
+  "appId": "kg.savefood.app",
+  "appName": "SaveFood",
+  "webDir": "dist",
+  "server": {
+    "url": "https://82.27.77.11.sslip.io",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0F1F17"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 400,
+      "backgroundColor": "#0F1F17",
+      "showSpinner": false
+    }
+  }
+}
