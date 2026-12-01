@@ -7,7 +7,7 @@ for (const viewport of [
   { name: 'desktop', width: 1440, height: 900 },
 ]) {
   test.describe(`Admin Command Center & Mobile App UX (${viewport.name} ${viewport.width}x${viewport.height})`, () => {
-    test('home screen opens Install App modal with QR, APK link, PWA and iOS guide without console errors', async ({ browser }) => {
+    test('home screen opens Install App modal with Android APK, QR and web notice without iOS/IPA mentions or console errors', async ({ browser }) => {
       const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
       const page = await context.newPage();
       const errors = [];
@@ -20,7 +20,7 @@ for (const viewport of [
         await page.goto('/');
         await expect(page.getByTestId('home-install-btn')).toBeVisible();
         await expect(page.getByTestId('header-install-btn')).toBeVisible();
-        // Wait for 400ms splash screen fade-out & removal
+        // Wait for 350ms splash screen fade-out & removal
         await expect(page.locator('#app-splash')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -30,16 +30,21 @@ for (const viewport of [
         await expect(modal).toBeVisible();
         await expect(modal.getByRole('heading', { name: 'Скачать приложение SaveFood' })).toBeVisible();
         await expect(modal.getByTestId('install-pwa-btn')).toBeVisible();
-        await expect(modal).toContainText('Поделиться');
-        await expect(modal).toContainText('На экран „Домой“');
 
-        // Verify Android APK button and HTTP 200 download
+        // Ensure zero iOS / IPA / Safari / SideStore / AltStore mentions
+        const modalText = await modal.innerText();
+        expect(modalText).not.toMatch(/iOS|iPhone|iPad|Safari|SaveFood\.ipa|SideStore|AltStore|App Store/i);
+        expect(modalText).toContain('мобильном браузере');
+
+        // Verify Android APK button and HTTP 200 download; IPA must be 404
         const apkBtn = modal.getByTestId('download-apk-btn');
         await expect(apkBtn).toBeVisible();
         await expect(apkBtn).toHaveAttribute('href', '/downloads/SaveFood.apk');
         const apkResp = await page.request.head('/downloads/SaveFood.apk');
         expect(apkResp.status()).toBe(200);
         expect(Number(apkResp.headers()['content-length'] || 0)).toBeGreaterThan(100000);
+        const ipaResp = await page.request.head('/downloads/SaveFood.ipa');
+        expect(ipaResp.status()).toBe(404);
 
         // Verify QR canvas renders a decodable QR pointing to origin
         const qrCanvas = modal.locator('#install-app-qr');
