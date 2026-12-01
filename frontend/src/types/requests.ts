@@ -45,6 +45,7 @@ export interface VisionVerdict {
   storage_requirement: StorageRequirement;
   safe_window_hours: number;
   estimated_portions: number;
+  co2_saved_kg?: number;
   points_reward: number;
   source: 'gemini' | 'fallback' | string;
 }

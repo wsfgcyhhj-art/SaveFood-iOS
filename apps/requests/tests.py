@@ -156,6 +156,7 @@ class RequestPermissionsTests(APITestCase):
             self.assertEqual(r.data['source'], 'fallback'); post.assert_not_called()
             self.assertTrue(r.data['is_food'])
             self.assertTrue(r.data['photo_matches_description'])
+            self.assertEqual(r.data['co2_saved_kg'], 7.5)
         with override_settings(GEMINI_API_KEY='test-key'):
             with patch('apps.requests.ai_service.requests.post', side_effect=requests.Timeout):
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий плов'})
@@ -195,6 +196,7 @@ class RequestPermissionsTests(APITestCase):
                 self.assertFalse(analyze_resp.data['photo_matches_description'])
                 self.assertEqual(analyze_resp.data['ai_category'], 'NOT_FOOD')
                 self.assertEqual(analyze_resp.data['points_reward'], 0)
+                self.assertEqual(analyze_resp.data['co2_saved_kg'], 0.0)
 
                 count_before = FoodRequest.objects.count()
                 create_resp = self.client.post('/api/v1/requests/', {
@@ -346,6 +348,7 @@ class RequestPermissionsTests(APITestCase):
                 self.assertEqual(g.data['storage_requirement'], 'ROOM_TEMP')
                 self.assertEqual(g.data['safe_window_hours'], 24)
                 self.assertEqual(g.data['estimated_portions'], 10)
+                self.assertEqual(g.data['co2_saved_kg'], 10.0)
                 sys_prompt = post.call_args.kwargs['json']['system_instruction']['parts'][0]['text']
                 self.assertIn('storage_requirement', sys_prompt)
                 self.assertIn('safe_window_hours', sys_prompt)

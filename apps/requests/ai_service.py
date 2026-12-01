@@ -84,6 +84,12 @@ def estimate_portions(category: str, weight_kg: float) -> int:
     return max(1, int(round(weight / 0.375)))
 
 
+def calculate_co2_saved_kg(category: str, weight_kg: float) -> float:
+    if category != 'EDIBLE':
+        return 0.0
+    return round(max(float(weight_kg or 0.0), 0.0) * 2.5, 2)
+
+
 def infer_food_safety(category: str, food_type: str, description: str, weight_kg: float) -> dict:
     if category == 'NOT_FOOD':
         return {
@@ -172,6 +178,7 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
         'storage_requirement': safety['storage_requirement'],
         'safe_window_hours': safety['safe_window_hours'],
         'estimated_portions': safety['estimated_portions'],
+        'co2_saved_kg': calculate_co2_saved_kg(category, weight_kg),
         'points_reward': points,
         'source': 'fallback',
     }
@@ -216,6 +223,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         res = dict(cached)
         res['points_reward'] = calculate_points_reward(res['ai_category'], weight_kg)
         res['estimated_portions'] = estimate_portions(res['ai_category'], weight_kg)
+        res['co2_saved_kg'] = calculate_co2_saved_kg(res['ai_category'], weight_kg)
         return res
 
     prompt = (
@@ -333,6 +341,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
             'storage_requirement': storage_requirement,
             'safe_window_hours': safe_window_hours,
             'estimated_portions': estimated_portions,
+            'co2_saved_kg': calculate_co2_saved_kg(ai_category, weight_kg),
             'points_reward': points_reward,
             'source': 'gemini',
         }
