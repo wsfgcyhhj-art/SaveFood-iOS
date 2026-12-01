@@ -198,17 +198,6 @@
   gap: 8px;
 }
 
-.ios-steps {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 19px;
-  color: #0F1F17;
-}
-
 .install-qr-wrap {
   display: flex;
   flex-direction: column;

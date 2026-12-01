@@ -101,18 +101,18 @@ export function renderInstallModal() {
       <button type="button" class="close" data-action="close-install" aria-label="Закрыть">${icon('x')}</button>
       ${BrandLogo()}
       <h2>Скачать приложение SaveFood</h2>
-      <p class="install-modal-sub">Установите нативное Android-приложение или PWA на главный экран смартфона.</p>
+      <p class="install-modal-sub">Установите нативное приложение SaveFood для Android или пользуйтесь веб-версией в мобильном браузере.</p>
 
       <div class="install-section">
-        <h3>${icon('smartphone', 'small')}<span>Android (APK и быстрая установка)</span></h3>
+        <h3>${icon('smartphone', 'small')}<span>Android — нативное приложение (APK)</span></h3>
         ${hasApk
           ? `<a class="button" href="/downloads/SaveFood.apk" download="SaveFood.apk" data-testid="download-apk-btn">${icon('download')}<span>Скачать SaveFood.apk${nativeState.apkSizeMb ? ` (${esc(nativeState.apkSizeMb)})` : ''}</span></a>`
-          : `<p class="caption muted">APK-файл пока не загружен на сервер — используйте установку PWA в 1 тап ниже.</p>`
+          : `<p class="caption muted">APK-файл временно недоступен — используйте установку веб-приложения ниже.</p>`
         }
         ${nativeState.installed
           ? badge('Приложение уже установлено ✓', '', 'circle-check')
           : button(
-              nativeState.deferredPrompt ? 'Установить PWA в 1 тап' : 'Установить как PWA (Chrome / Android)',
+              nativeState.deferredPrompt ? 'Установить PWA в 1 тап' : 'Установить как веб-приложение (Android / Chrome)',
               'install-pwa',
               'secondary',
               'sparkles',
@@ -123,12 +123,8 @@ export function renderInstallModal() {
       </div>
 
       <div class="install-section">
-        <h3>${icon('sparkles', 'small')}<span>iPhone / iPad (iOS Safari)</span></h3>
-        <ol class="ios-steps">
-          <li>Откройте SaveFood в браузере <strong>Safari</strong>.</li>
-          <li>Нажмите кнопку <strong>«Поделиться»</strong> (иконка квадрата со стрелкой вверх).</li>
-          <li>Выберите <strong>«На экран „Домой“»</strong> → <strong>«Добавить»</strong>.</li>
-        </ol>
+        <h3>${icon('sparkles', 'small')}<span>Другие устройства (мобильный браузер)</span></h3>
+        <p class="caption muted">На всех остальных смартфонах и компьютерах SaveFood работает напрямую через мобильный браузер по ссылке без установки.</p>
       </div>
 
       <div class="install-section install-qr-wrap">
