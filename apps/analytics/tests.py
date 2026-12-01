@@ -381,3 +381,27 @@ class AdminConsoleAPITests(APITestCase):
         self.assertEqual(resp.data['role'], 'volunteer')
         self.assertTrue(resp.data['is_verified'])
         self.assertTrue(User.objects.filter(email='created.vol@console.test').exists())
+
+    @override_settings(
+        DEMO_ENABLED=True,
+        TELEGRAM_BOT_USERNAME='savefoods_bot',
+        FRONTEND_URL='https://82.27.77.11.sslip.io',
+    )
+    def test_public_config_endpoint_returns_runtime_settings_and_dictionaries(self):
+        self.client.force_authenticate(user=None)
+        resp = self.client.get('/api/v1/config/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['telegram_bot_username'], 'savefoods_bot')
+        self.assertEqual(resp.data['frontend_url'], 'https://82.27.77.11.sslip.io')
+        self.assertTrue(resp.data['demo_enabled'])
+        self.assertEqual(len(resp.data['demo_roles']), 6)
+        self.assertIn('map_default_center', resp.data)
+        self.assertIn('impact_rates', resp.data)
+        self.assertIn('statuses', resp.data['dictionaries'])
+        self.assertIn('quick_box_presets', resp.data['dictionaries'])
+
+        with override_settings(DEMO_ENABLED=False):
+            off = self.client.get('/api/v1/config/')
+            self.assertEqual(off.status_code, 200)
+            self.assertFalse(off.data['demo_enabled'])
+            self.assertEqual(off.data['demo_roles'], [])

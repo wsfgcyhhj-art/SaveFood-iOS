@@ -21,6 +21,7 @@ static/
 node_modules/
 frontend/build/
 frontend/dist/
+frontend/cap-dist/
 frontend/android/.gradle/
 frontend/android/build/
 frontend/android/app/build/

@@ -1,7 +1,7 @@
 {
   "appId": "kg.savefood.app",
   "appName": "SaveFood",
-  "webDir": "dist",
+  "webDir": "cap-dist",
   "server": {
     "url": "https://82.27.77.11.sslip.io",
     "cleartext": false

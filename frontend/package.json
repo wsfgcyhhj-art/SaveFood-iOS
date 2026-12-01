@@ -1,11 +1,14 @@
 {
   "name": "savefood-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scripts": {
-    "build": "esbuild app.js --bundle --outdir=build --loader:.png=file --minify",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
     "build:dist": "npm run build && node scripts/prepare-dist.mjs",
     "cap:sync": "npm run build:dist && npx cap sync android",
+    "preview": "vite preview",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -13,12 +16,23 @@
     "@capacitor/core": "^7.6.11",
     "canvas-confetti": "1.9.4",
     "leaflet": "1.9.4",
-    "qrcode": "1.5.4"
+    "qrcode.react": "^4.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-leaflet": "^4.2.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@playwright/test": "^1.65.1",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/leaflet": "^1.9.14",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
     "esbuild": "0.28.2",
-    "jsqr": "1.4.0"
+    "jsqr": "1.4.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.11"
   }
 }

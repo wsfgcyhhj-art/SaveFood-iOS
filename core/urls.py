@@ -15,9 +15,11 @@ from apps.dropoff_points.urls import urlpatterns as dropoff_points_urlpatterns
 from apps.rewards.urls import urlpatterns as rewards_urlpatterns
 from apps.analytics.urls import urlpatterns as stats_urlpatterns
 from apps.analytics.admin_console import admin_console_urlpatterns
+from apps.analytics.config_view import AppConfigView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/v1/config/', AppConfigView.as_view(), name='app-config'),
     path('api/v1/', include('apps.impact.urls')),
     path('api/v1/admin-console/', include(admin_console_urlpatterns)),
 
