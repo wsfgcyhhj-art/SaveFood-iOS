@@ -30,6 +30,7 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       await donor.getByLabel('Количество порций').fill('8');
       await donor.getByLabel('Дата приготовления / срок годности').fill('Приготовлено сегодня');
       await donor.getByLabel('Условия хранения').fill('В холодильнике, в герметичной таре');
+      await donor.getByLabel('Контактный телефон').fill('+996 555 123 456');
       await donor.getByLabel('Адрес в Бишкеке').fill('Бишкек, проспект Чуй');
       await donor.getByLabel('Время забора').fill('Сегодня до 21:00');
       await donor.getByRole('button', { name: 'Проверить через ИИ', exact: true }).click();

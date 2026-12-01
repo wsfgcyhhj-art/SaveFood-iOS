@@ -70,18 +70,52 @@ def notify(user, event, text, food=None):
     return log
 
 
+def format_request_notification(food, created=False):
+    frontend_url = getattr(settings, 'FRONTEND_URL', '').rstrip('/')
+    request_url = f'{frontend_url}/#request/{food.pk}' if frontend_url else f'/#request/{food.pk}'
+    if not created:
+        text = (
+            f'Заявка #{food.pk}: {food.get_status_display()} · {food.weight_kg} кг · '
+            f'{food.get_final_category_display()} · {food.address}'
+        )
+        if food.status == 'PICKED_UP':
+            text += f' · Начислено {food.points_reward} баллов'
+        return f'{text}\nКарточка заявки: {request_url}'
+
+    title = f' ({food.title})' if food.title else ''
+    description = (food.description or '').strip()
+    if len(description) > 300:
+        description = description[:297] + '...'
+    pickup_window = (food.pickup_time_window or 'По договорённости').strip()
+    phone = (food.contact_phone or getattr(food.donor, 'phone', '') or 'Не указан').strip()
+    twogis_url = f'https://2gis.kg/bishkek/geo/{food.longitude},{food.latitude}'
+    osm_url = (
+        f'https://www.openstreetmap.org/?mlat={food.latitude}&mlon={food.longitude}'
+        f'#map=16/{food.latitude}/{food.longitude}'
+    )
+    return (
+        f'Новая заявка #{food.pk}{title}\n'
+        f'Категория: {food.get_final_category_display()}\n'
+        f'Вес: {food.weight_kg} кг\n'
+        f'Описание: {description}\n'
+        f'Адрес: {food.address}\n'
+        f'Окно забора: {pickup_window}\n'
+        f'Телефон отправителя: {phone}\n'
+        f'Открыть заявку: {request_url}\n'
+        f'Карта (2GIS): {twogis_url}\n'
+        f'Карта (OSM): {osm_url}'
+    )
+
+
 def food_changed(food, created):
     award_badges(food.donor)
     if food.volunteer_id:
         award_badges(food.volunteer)
-    text = (f'Заявка #{food.pk}: {food.get_status_display()} · {food.weight_kg} кг · '
-            f'{food.get_final_category_display()} · {food.address}')
+    text = format_request_notification(food, created=created)
     if created:
         for user in get_user_model().objects.filter(role='volunteer', is_active=True, is_verified=True):
             notify(user, 'CREATED', text, food)
     elif food.status in ['ACCEPTED', 'PICKED_UP', 'DELIVERED']:
-        if food.status == 'PICKED_UP':
-            text += f' · Начислено {food.points_reward} баллов'
         notify(food.donor, food.status, text, food)
 
 
@@ -100,6 +134,7 @@ def new_pos_key(profile):
 def create_batch(user, data):
     kind = data.pop('food_kind', 'ingredients')
     category = 'RECYCLING' if kind == 'recycling' else 'EDIBLE'
+    data.setdefault('contact_phone', user.phone or '')
     return FoodRequest.objects.create(donor=user, **data, food_type=kind,
         ai_category=category, final_category=category,
         ai_comment='Предварительная категория по данным заведения/POS. Нужен осмотр волонтёра.',
