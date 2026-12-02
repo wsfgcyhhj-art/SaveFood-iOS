@@ -385,3 +385,80 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
   font-weight: 800;
   color: #15803D;
 }
+
+.smart-box-photo-meta {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 31, 23, 0.78);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.smart-box-full-alert {
+  align-items: center;
+}
+
+.retry-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1.5px solid #F59E0B;
+  background: #FFFBEB;
+  color: #78350F;
+}
+
+.retry-banner__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.retry-banner__head .icon {
+  color: #D97706;
+  margin-top: 2px;
+}
+
+.retry-banner__hint {
+  color: #92400E;
+}
+
+/* Registration role picker & mobile form ergonomics */
+.role-picker {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.role-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.role-option.active {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+  color: var(--brand-primary-hover);
+}
+
+@media (max-width: 650px) {
+  .input {
+    font-size: 16px;
+  }
+}

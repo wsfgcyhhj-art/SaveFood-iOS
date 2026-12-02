@@ -59,7 +59,7 @@ GEMINI_SYSTEM_PROMPT = (
     "- photo_matches_description: boolean\n"
     "- food_type: строка на русском (реальный тип еды с фото или «Не является едой»)\n"
     "- ai_category: \"EDIBLE\" | \"RECYCLING\" | \"NOT_FOOD\"\n"
-    "- ai_comment: краткое фактическое обоснование на русском (1-2 предложения) без додумывания невидимых свойств\n"
+    "- ai_comment: максимум 1-2 коротких предложения (строго до 120-140 символов) сухим практичным языком без вводных штампов («На изображении представлено...», «На фотографии видно...») и без додумывания невидимых свойств. Пример: «Свежий плов в закрытом контейнере. Подходит для передачи людям, забрать в течение 3 часов».\n"
     "- storage_requirement: \"ROOM_TEMP\" | \"FRIDGE\" | \"FREEZER\"\n"
     "- safe_window_hours: целое число (0..168)\n"
     "- estimated_portions: целое число (>= 0)\n"
@@ -160,15 +160,9 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
     points = calculate_points_reward(category, weight_kg)
     safety = infer_food_safety(category, detected_type, description, weight_kg)
     if category == 'EDIBLE':
-        comment = (
-            f'Определена категория "{detected_type}". '
-            'Локальная оценка только по описанию; фото не проверено. Волонтёр должен осмотреть еду.'
-        )
+        comment = f'{detected_type}. Предварительная оценка по описанию — нужен осмотр при заборе.'
     else:
-        comment = (
-            f'Определена категория "{detected_type}". '
-            'Обнаружены признаки непригодности в пищу человеку; рекомендуется направить на переработку (компост или корм животным).'
-        )
+        comment = f'{detected_type}. Есть признаки порчи — направить на переработку.'
 
     return {
         'is_food': True,
@@ -218,7 +212,7 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
     cache_hash = hashlib.sha256()
     cache_hash.update(f'{model}\0{description}\0'.encode('utf-8'))
     cache_hash.update(image_bytes)
-    cache_key = f'ai:gemini:v3:{cache_hash.hexdigest()}'
+    cache_key = f'ai:gemini:v4:{cache_hash.hexdigest()}'
     try:
         cached = cache.get(cache_key)
     except Exception:

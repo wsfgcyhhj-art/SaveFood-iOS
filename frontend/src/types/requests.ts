@@ -29,6 +29,15 @@ export interface DropoffPoint {
   updated_at: string;
 }
 
+export interface SmartBoxStation {
+  box_id: string;
+  name: string;
+  address: string;
+  is_active: boolean;
+  is_full: boolean;
+  fill_percent: number;
+}
+
 export interface SmartBoxScanResult {
   box_id: string;
   is_edible: boolean;

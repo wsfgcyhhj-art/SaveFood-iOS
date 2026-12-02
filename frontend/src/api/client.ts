@@ -1,4 +1,12 @@
 import type { AuthTokens, PaginatedResponse } from '../types';
+import {
+  NETWORK_ERROR_COPY,
+  NETWORK_ERROR_KIND,
+  NETWORK_TIMEOUTS,
+  classifyHttpStatus,
+  isRetryableKind,
+  type NetworkErrorKind,
+} from './network';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 const ACCESS_KEY = 'savefood.access';
@@ -6,11 +14,19 @@ const REFRESH_KEY = 'savefood.refresh';
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly kind: NetworkErrorKind;
+  readonly retryable: boolean;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    kind: NetworkErrorKind = classifyHttpStatus(status),
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.kind = kind;
+    this.retryable = isRetryableKind(kind);
   }
 }
 
@@ -51,6 +67,20 @@ function writeStoredToken(key: string, value: string | null): void {
     // Приватный режим без localStorage — остаёмся на токене в памяти.
   }
   sessionStorage.removeItem(key);
+}
+
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof ApiError && error.kind === NETWORK_ERROR_KIND.ABORTED) {
+    return true;
+  }
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+export function isRetryableError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.retryable;
+  }
+  return false;
 }
 
 let accessToken: string | null = readStoredToken(ACCESS_KEY);
@@ -100,6 +130,8 @@ export interface RequestOptions {
   body?: FormData | object;
   auth?: boolean;
   headers?: Record<string, string>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<T>(
@@ -107,7 +139,22 @@ export async function apiRequest<T>(
   options: RequestOptions = {},
   allowRetry = true,
 ): Promise<T> {
-  const { method = 'GET', body, auth = true, headers: extraHeaders = {} } = options;
+  const {
+    method = 'GET',
+    body,
+    auth = true,
+    headers: extraHeaders = {},
+    timeoutMs = NETWORK_TIMEOUTS.DEFAULT_MS,
+    signal,
+  } = options;
+
+  if (signal?.aborted) {
+    throw new ApiError(NETWORK_ERROR_COPY.ABORTED.message, 0, NETWORK_ERROR_KIND.ABORTED);
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError(NETWORK_ERROR_COPY.OFFLINE.message, 0, NETWORK_ERROR_KIND.OFFLINE);
+  }
+
   const headers: Record<string, string> = { ...extraHeaders };
   const token = getAccessToken();
   if (auth && token) {
@@ -118,19 +165,55 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  let abortedByCaller = false;
+
+  const onExternalAbort = () => {
+    abortedByCaller = true;
+    controller.abort();
+  };
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timerId =
+    timeoutMs > 0
+      ? window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
   const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
-  const response = await fetch(`${API_BASE}/${normalizedPath}`, {
-    method,
-    headers,
-    body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/${normalizedPath}`, {
+      method,
+      headers,
+      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (abortedByCaller || signal?.aborted) {
+      throw new ApiError(NETWORK_ERROR_COPY.ABORTED.message, 0, NETWORK_ERROR_KIND.ABORTED);
+    }
+    if (timedOut) {
+      throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
+    }
+    throw new ApiError(NETWORK_ERROR_COPY.OFFLINE.message, 0, NETWORK_ERROR_KIND.OFFLINE);
+  } finally {
+    if (timerId !== undefined) window.clearTimeout(timerId);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
 
   const currentRefresh = getRefreshToken();
   if (response.status === 401 && auth && currentRefresh && allowRetry) {
     if (!renewingPromise) {
       renewingPromise = apiRequest<AuthTokens>(
         'auth/token/refresh/',
-        { method: 'POST', body: { refresh: currentRefresh }, auth: false },
+        { method: 'POST', body: { refresh: currentRefresh }, auth: false, timeoutMs },
         false,
       )
         .then(nextTokens => {
@@ -162,7 +245,11 @@ export async function apiRequest<T>(
       setTokens(null);
       unauthorizedHandler?.();
     }
-    throw new ApiError(extractErrorMessage(data, response.status), response.status);
+    throw new ApiError(
+      extractErrorMessage(data, response.status),
+      response.status,
+      classifyHttpStatus(response.status),
+    );
   }
 
   return data as T;

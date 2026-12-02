@@ -149,11 +149,72 @@ class RequestPermissionsTests(APITestCase):
 
     @patch('apps.users.views.send_otp_email_task.delay')
     def test_public_registration_rejects_privileged_roles(self, send):
-        for role in ['volunteer', 'admin']:
+        for role in ['manager', 'admin', 'business', 'farmer']:
             r = self.client.post('/api/v1/auth/register/', {'email': role+'@example.test', 'full_name': 'Test',
                 'password': 'Strong-test-123', 'password2': 'Strong-test-123', 'role': role})
             self.assertEqual(r.status_code, 400, r.data)
             self.assertFalse(User.objects.filter(email=role+'@example.test').exists())
+
+    def test_public_registration_allows_donor_and_volunteer_full_cycle(self):
+        donor_reg = self.client.post('/api/v1/auth/register/', {
+            'email': 'real-donor@example.test',
+            'full_name': 'Реальный Отправитель',
+            'phone': '+996 555 101 202',
+            'role': 'donor',
+            'password': 'Strong-test-123',
+        })
+        self.assertEqual(donor_reg.status_code, 201, donor_reg.data)
+        self.assertFalse(donor_reg.data['requires_email_verification'])
+        self.assertIn('access', donor_reg.data)
+        self.assertEqual(donor_reg.data['role'], 'donor')
+
+        vol_reg = self.client.post('/api/v1/auth/register/', {
+            'email': 'real-vol@example.test',
+            'full_name': 'Реальный Волонтёр',
+            'phone': '+996 555 303 404',
+            'role': 'volunteer',
+            'password': 'Strong-test-123',
+        })
+        self.assertEqual(vol_reg.status_code, 201, vol_reg.data)
+        self.assertEqual(vol_reg.data['role'], 'volunteer')
+        vol_user = User.objects.get(email='real-vol@example.test')
+        self.assertTrue(vol_user.is_verified)
+        self.assertTrue(vol_user.is_email_verified)
+
+        donor_client = APIClient()
+        donor_client.credentials(HTTP_AUTHORIZATION='Bearer ' + donor_reg.data['access'])
+        created = donor_client.post('/api/v1/requests/', {
+            'title': 'Свежий плов',
+            'description': 'Горячий плов в контейнере',
+            'weight_kg': '3.00',
+            'latitude': '42.874600',
+            'longitude': '74.569800',
+            'address': 'Бишкек, ул. Киевская 50',
+            'pickup_time_window': 'Сегодня 19:00',
+            'contact_phone': '+996 555 101 202',
+        })
+        self.assertEqual(created.status_code, 201, created.data)
+        req_id = created.data['id']
+
+        vol_client = APIClient()
+        vol_client.credentials(HTTP_AUTHORIZATION='Bearer ' + vol_reg.data['access'])
+        self.assertEqual(vol_client.patch(f'/api/v1/requests/{req_id}/accept/').status_code, 200)
+        pickup = vol_client.patch(f'/api/v1/requests/{req_id}/pickup/')
+        self.assertEqual(pickup.status_code, 200, pickup.data)
+        self.assertTrue(pickup.data['points_awarded'])
+        point = DropoffPoint.objects.create(name='Пункт Центр', type='EDIBLE', address='Бишкек', latitude=42.87, longitude=74.57)
+        deliver = vol_client.patch(f'/api/v1/requests/{req_id}/deliver/', {'dropoff_point_id': point.pk})
+        self.assertEqual(deliver.status_code, 200, deliver.data)
+        self.assertEqual(deliver.data['status'], 'DELIVERED')
+
+        donor_user = User.objects.get(email='real-donor@example.test')
+        self.assertGreater(donor_user.points_balance, 0)
+
+    def test_gemini_system_prompt_enforces_concise_comment(self):
+        from .ai_service import GEMINI_SYSTEM_PROMPT
+        self.assertIn('120-140 символов', GEMINI_SYSTEM_PROMPT)
+        self.assertIn('1-2 коротких предложения', GEMINI_SYSTEM_PROMPT)
+        self.assertIn('На изображении представлено', GEMINI_SYSTEM_PROMPT)
 
     @override_settings(DEMO_ENABLED=True)
     def test_seed_idempotence_demo_roles_and_disabled_gate(self):

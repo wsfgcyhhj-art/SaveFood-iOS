@@ -3,6 +3,7 @@ import { requestsApi } from '../api/requests.api';
 import { rewardsApi } from '../api/rewards.api';
 import { AchievementsSection } from '../components/ui/AchievementsSection';
 import { BalanceCard } from '../components/ui/BalanceCard';
+import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { RequestCard } from '../components/ui/RequestCard';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
@@ -119,7 +120,7 @@ export function DonorRequestsPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="tracker" aria-busy={busy}>
-        <ScreenHeader title="Мои заявки" subtitle="Каждая передача — маленькое большое дело" />
+        <ScreenHeader title="Мои заявки" />
 
         <div className="scroll screen-enter">
           <BalanceCard />
@@ -173,7 +174,14 @@ export function DonorRequestsPage() {
                 />
               ))
             ) : (
-              <EmptyState message="Заявок в этой категории пока нет." />
+              <EmptyState
+                message="Пока нет заявок."
+                action={
+                  <Button icon="plus" onClick={() => go('create')}>
+                    Отдать еду
+                  </Button>
+                }
+              />
             )}
           </div>
         </div>

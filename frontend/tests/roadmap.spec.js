@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 async function login(page, role) {
-  await page.goto('/#auth');
+  await page.goto('/?demo=1#auth');
   await page.getByRole('button', { name: role, exact: true }).click();
   await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
 }
@@ -30,7 +30,7 @@ test('B2B batch, daily schedule, POS sync, certificate, badges and notification 
   expect(response.status()).toBe(201);
   const result = await response.json();
   expect(result.request_ids).toHaveLength(2);
-  await expect(page.getByRole('heading', { name: 'Мои достижения (Бейджи)', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Достижения', exact: true })).toBeVisible();
   await expect(page.locator('.achievement')).toHaveCount(6);
   await page.getByRole('button', { name: 'Подключить Telegram-уведомления', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Telegram-уведомления', exact: true })).toBeVisible();
@@ -52,7 +52,7 @@ test('farmer feed, map, fractions and daily capacity settings', async ({ page })
   await expect(page.locator('#farmer-map')).toBeVisible();
   await expect(page.locator('[data-farmer-request] a').first()).toHaveAttribute('href', /2gis.kg\/bishkek\/directions\/points\//);
   await expect(page.getByRole('heading', { name: 'Входящие партии · На переработку', exact: true })).toBeVisible();
-  const access=await page.evaluate(()=>sessionStorage.getItem('savefood.access'));
+  const access=await page.evaluate(()=>localStorage.getItem('savefood.access'));
   const profile=await (await page.request.get('/api/v1/farmer/profile/',{headers:{Authorization:'Bearer '+access}})).json();
   const testLimit=Number(profile.received_today_kg)+100;
   await page.getByLabel('Лимит приёма на сегодня, кг').fill(String(testLimit));

@@ -151,7 +151,9 @@ export function RequestDetailPage() {
   }
 
   let footerContent: JSX.Element | null = null;
-  if (isVolunteer && food.status === REQUEST_STATUS.CREATED && food.donor !== user?.id) {
+  const canAccept =
+    food.status === REQUEST_STATUS.CREATED || food.status === REQUEST_STATUS.READY_FOR_PICKUP;
+  if (isVolunteer && canAccept && food.donor !== user?.id) {
     footerContent = (
       <Button
         icon="arrow-right"
@@ -175,7 +177,7 @@ export function RequestDetailPage() {
         Перейти к доставке
       </Button>
     );
-  } else if (!user && food.status === REQUEST_STATUS.CREATED) {
+  } else if (!user && canAccept) {
     footerContent = (
       <Button
         icon="user"
@@ -281,7 +283,7 @@ export function RequestDetailPage() {
                       <span>{phone}</span>
                     </a>
                   ) : (
-                    'Не указан'
+                    'Откроется после принятия'
                   )}
                 </strong>
               </div>
@@ -289,7 +291,7 @@ export function RequestDetailPage() {
           </div>
 
           <div className="card">
-            <h3>Вердикт ИИ и безопасность</h3>
+            <h3>Оценка еды</h3>
             <div className="row wrap">
               <CategoryBadge category={food.final_category} />
               <strong>{food.food_type || 'Продукты питания'}</strong>
@@ -330,7 +332,7 @@ export function RequestDetailPage() {
             )}
 
           <div className="card">
-            <h3>Маршрут и карта</h3>
+            <h3>На карте</h3>
             <EcoMap
               id="detail-map"
               ariaLabel="Карта точки забора"
@@ -364,7 +366,7 @@ export function RequestDetailPage() {
             </div>
           </div>
 
-          <SafetyNote text="Волонтёр осматривает состояние еды при заборе и подтверждает передачу." />
+          <SafetyNote text="Волонтёр проверит еду при заборе." />
         </div>
 
         {footerContent ? (

@@ -58,12 +58,8 @@ for (const vp of VIEWPORTS) {
       await page.goto('/');
       await expect(page.locator('#app-splash')).toHaveCount(0);
       await expect(page.locator('[data-screen="home"]')).toBeVisible();
-
-      await page.getByTestId('header-install-btn').click();
-      await expect(page.getByTestId('install-modal')).toBeVisible();
-      const modalText = await page.getByTestId('install-modal').innerText();
-      expect(modalText).not.toMatch(/iPhone|iPad|iOS|App Store|\.ipa/i);
-      await page.locator('[data-testid="install-modal"] .modal-close, [data-testid="install-modal"] button[aria-label="Закрыть"]').first().click();
+      await expect(page.getByTestId('header-install-btn')).toHaveCount(0);
+      await expect(page.getByTestId('home-install-btn')).toHaveCount(0);
 
       const cfgRes = await page.request.get('/api/v1/config/');
       const cfg = await cfgRes.json();
@@ -72,14 +68,21 @@ for (const vp of VIEWPORTS) {
         const demoItem = cfg.demo_roles.find(d => d.role === entry.role);
         expect(demoItem, `demo_roles should include ${entry.role}`).toBeTruthy();
 
-        await page.goto('/#auth');
+        await page.goto('/?demo=1#auth');
         await expect(page.locator('[data-screen="auth"]')).toBeVisible();
         await page.getByRole('button', { name: demoItem.label }).click();
         await expect(page.locator(`[data-screen="${entry.screen}"]`)).toBeVisible({ timeout: 10000 });
 
         await page.goto('/#profile');
         await expect(page.locator('[data-screen="profile"]')).toBeVisible();
-        await page.getByRole('button', { name: 'Сменить аккаунт' }).click();
+        if (vp.width < 768 && entry.role === 'donor') {
+          await page.getByTestId('profile-install-btn').click();
+          await expect(page.getByTestId('install-modal')).toBeVisible();
+          const modalText = await page.getByTestId('install-modal').innerText();
+          expect(modalText).not.toMatch(/iPhone|iPad|iOS|App Store|\.ipa/i);
+          await page.locator('[data-testid="install-modal"] .modal-close, [data-testid="install-modal"] button[aria-label="Закрыть"]').first().click();
+        }
+        await page.getByRole('button', { name: 'Выйти' }).click();
         await expect(page.locator('[data-screen="auth"]')).toBeVisible();
       }
 

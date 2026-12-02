@@ -12,18 +12,16 @@ import { TabBar } from '../components/ui/TabBar';
 import { TelegramSection } from '../components/ui/TelegramModal';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
+import { useInstall } from '../context/InstallContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { AchievementsResponse, LeaderboardEntry, PatronageState, TelegramLinkState } from '../types';
 import { USER_ROLE } from '../types';
 
-export interface ProfilePageProps {
-  onOpenInstall: () => void;
-}
-
-export function ProfilePage({ onOpenInstall }: ProfilePageProps) {
+export function ProfilePage() {
   const { user, isAdmin, logout } = useAuth();
   const { getRoleLabel } = useConfig();
+  const { canShowInstall, openInstall } = useInstall();
   const { go } = useRouter();
   const { showError } = useToast();
 
@@ -63,12 +61,13 @@ export function ProfilePage({ onOpenInstall }: ProfilePageProps) {
   return (
     <div className="shell">
       <article className="screen" data-screen="profile">
-        <ScreenHeader title="Мой профиль" subtitle={getRoleLabel(user.role)} />
+        <ScreenHeader title="Профиль" subtitle={getRoleLabel(user.role)} />
 
         <div className="scroll content narrow screen-enter">
           <div className="card">
             <h2>{user.full_name}</h2>
             <p>{user.email}</p>
+            {user.phone && <p>{user.phone}</p>}
             {user.organization_name && <p>{user.organization_name}</p>}
             {user.is_verified && <BadgePill icon="shield-check">Верифицирован</BadgePill>}
           </div>
@@ -88,11 +87,18 @@ export function ProfilePage({ onOpenInstall }: ProfilePageProps) {
               Открыть кабинет
             </Button>
           )}
-          <Button variant="ghost" icon="smartphone" onClick={onOpenInstall}>
-            Скачать приложение
-          </Button>
+          {canShowInstall && (
+            <Button
+              variant="ghost"
+              icon="smartphone"
+              data-testid="profile-install-btn"
+              onClick={openInstall}
+            >
+              Установить приложение
+            </Button>
+          )}
           <Button variant="secondary" icon="log-out" onClick={logout}>
-            Сменить аккаунт
+            Выйти
           </Button>
         </div>
 

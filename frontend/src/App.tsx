@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
 import { InstallAndroidModal } from './components/ui/InstallAndroidModal';
@@ -6,6 +6,7 @@ import { Skeleton } from './components/ui/Skeleton';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ConfigProvider, useConfig } from './context/ConfigContext';
 import { DonorDraftProvider } from './context/DonorDraftContext';
+import { InstallProvider, useInstall } from './context/InstallContext';
 import { RouterProvider, useRouter } from './context/RouterContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { AdminCommandCenterPage } from './pages/AdminCommandCenterPage';
@@ -58,10 +59,10 @@ function canAccessRoute(routeName: string, user: User | null, isAdmin: boolean):
 function AppRouter() {
   const { config, loading: configLoading, error: configError, reloadConfig } = useConfig();
   const { user, loading: authLoading, isAdmin } = useAuth();
+  const { isInstalled } = useInstall();
   const { name, id, go, setReturnHash } = useRouter();
   const { message, error, showMessage } = useToast();
 
-  const [installOpen, setInstallOpen] = useState(false);
   const splashDismissedRef = useRef(false);
 
   useEffect(() => {
@@ -91,8 +92,6 @@ function AppRouter() {
       go('auth');
     }
   }, [configLoading, authLoading, allowed, user, name, id, go, setReturnHash, showMessage]);
-
-  const openInstall = () => setInstallOpen(true);
 
   const renderScreen = () => {
     if (configError && !config) {
@@ -124,7 +123,7 @@ function AppRouter() {
 
     switch (name) {
       case 'home':
-        return <LandingPage onOpenInstall={openInstall} />;
+        return <LandingPage />;
       case 'auth':
         return <LoginPage />;
       case 'create':
@@ -152,20 +151,20 @@ function AppRouter() {
       case 'farmer':
         return <FarmerCabinetPage />;
       case 'profile':
-        return <ProfilePage onOpenInstall={openInstall} />;
+        return <ProfilePage />;
       case 'box':
         return <SmartBoxScanPage />;
       case 'admin':
         return <AdminCommandCenterPage />;
       default:
-        return <LandingPage onOpenInstall={openInstall} />;
+        return <LandingPage />;
     }
   };
 
   return (
     <>
       {renderScreen()}
-      <InstallAndroidModal open={installOpen} onClose={() => setInstallOpen(false)} />
+      {!isInstalled && <InstallAndroidModal />}
       {error && (
         <div className="app-message error" role="alert">
           {error}
@@ -183,15 +182,17 @@ function AppRouter() {
 export function App() {
   return (
     <ConfigProvider>
-      <ToastProvider>
-        <RouterProvider>
-          <AuthProvider>
-            <DonorDraftProvider>
-              <AppRouter />
-            </DonorDraftProvider>
-          </AuthProvider>
-        </RouterProvider>
-      </ToastProvider>
+      <InstallProvider>
+        <ToastProvider>
+          <RouterProvider>
+            <AuthProvider>
+              <DonorDraftProvider>
+                <AppRouter />
+              </DonorDraftProvider>
+            </AuthProvider>
+          </RouterProvider>
+        </ToastProvider>
+      </InstallProvider>
     </ConfigProvider>
   );
 }

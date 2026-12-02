@@ -2,6 +2,11 @@
 
 Скрипт `scripts/arduino_bridge.py` связывает сервер SaveFood и контроллер Arduino (USB Serial) на ноутбуке стенда во время демонстрации и работы макета.
 
+Готовый скетч для Arduino IDE находится в [`hardware/savefood_smart_box/savefood_smart_box.ino`](hardware/savefood_smart_box/savefood_smart_box.ino).
+
+### Как команда доходит с сайта до Arduino
+`Телефон (/#box/station_01)` → `POST /api/v1/boxes/station_01/scan/` → Gemini Vision (`is_edible: true/false` → `command: "1"` / `"2"`) → `GET /api/v1/boxes/station_01/command/` (`scripts/arduino_bridge.py`) → USB Serial (`'1'` или `'2'`) → Arduino открывает нужный сервопривод и отправляет `DEPOSITED:<box>:85`.
+
 ## 1. Установка зависимостей на ноутбук
 
 ```bash

@@ -24,9 +24,19 @@ function normalizeInitialLocation(): void {
 }
 
 function parseHash(rawHash: string): ParsedRoute {
-  const cleaned = rawHash.replace(/^#/, '') || 'home';
-  const [name = 'home', id = ''] = cleaned.split('/');
-  return { name, id, hash: rawHash || '#home' };
+  const withoutHash = rawHash.replace(/^#/, '') || 'home';
+  const [routePart = 'home'] = withoutHash.split('?');
+  const [name = 'home', id = ''] = routePart.split('/');
+  return { name: name || 'home', id, hash: rawHash || '#home' };
+}
+
+export function isDemoModeRequested(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (new URLSearchParams(window.location.search).get('demo') === '1') {
+    return true;
+  }
+  const hashQuery = window.location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(hashQuery).get('demo') === '1';
 }
 
 interface RouterContextValue extends ParsedRoute {

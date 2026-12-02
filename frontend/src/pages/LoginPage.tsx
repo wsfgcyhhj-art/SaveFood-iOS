@@ -5,40 +5,50 @@ import { Icon } from '../components/ui/Icon';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
+import { isDemoModeRequested } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { AuthMode, UserRole } from '../types';
 import { AUTH_MODE } from '../types';
 
 export function LoginPage() {
   const { config } = useConfig();
-  const { loginWithPassword, loginWithDemo } = useAuth();
+  const { loginWithPassword, registerAccount, loginWithDemo } = useAuth();
   const { showMessage, showError } = useToast();
 
   const [mode, setMode] = useState<AuthMode>(AUTH_MODE.LOGIN);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [role, setRole] = useState<'donor' | 'volunteer'>('donor');
   const [password, setPassword] = useState('');
-  const [password2, setPassword2] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const demoRoles = config?.demo_enabled ? config.demo_roles : [];
+  const demoRoles = config?.demo_enabled && isDemoModeRequested() ? config.demo_roles : [];
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
       if (mode === AUTH_MODE.REGISTER) {
-        await authApi.register({ full_name: fullName, email, password, password2 });
-        setMode(AUTH_MODE.VERIFY);
-        showMessage('Введите код из письма. В локальном demo он выводится в лог Celery.');
+        const res = await registerAccount({
+          full_name: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+          role,
+        });
+        if (!res.verified) {
+          setMode(AUTH_MODE.VERIFY);
+          showMessage('Введите код подтверждения из письма.');
+        }
       } else if (mode === AUTH_MODE.VERIFY) {
-        await authApi.verifyEmail({ email, code });
+        await authApi.verifyEmail({ email: email.trim(), code: code.trim() });
         setMode(AUTH_MODE.LOGIN);
         setPassword('');
         showMessage('Email подтверждён. Войдите с паролем.');
       } else {
-        await loginWithPassword({ email, password });
+        await loginWithPassword({ email: email.trim(), password });
       }
     } catch (err) {
       showError(err);
@@ -47,10 +57,10 @@ export function LoginPage() {
     }
   };
 
-  const handleDemoLogin = async (role: UserRole) => {
+  const handleDemoLogin = async (demoRole: UserRole) => {
     setBusy(true);
     try {
-      await loginWithDemo(role);
+      await loginWithDemo(demoRole);
     } catch (err) {
       showError(err);
     } finally {
@@ -58,13 +68,17 @@ export function LoginPage() {
     }
   };
 
+  const headerTitle =
+    mode === AUTH_MODE.REGISTER
+      ? 'Регистрация'
+      : mode === AUTH_MODE.VERIFY
+        ? 'Подтверждение'
+        : 'Вход';
+
   return (
     <div className="shell">
       <article className="screen" data-screen="auth" aria-busy={busy}>
-        <ScreenHeader
-          title="Рады, что вы с нами"
-          subtitle="Одно спасение начинается с вас"
-        />
+        <ScreenHeader title={headerTitle} />
 
         <div className="scroll content narrow screen-enter">
           <div className="tabs">
@@ -94,17 +108,63 @@ export function LoginPage() {
             }}
           >
             {mode === AUTH_MODE.REGISTER && (
-              <label className="field" data-component="Field/text">
-                <span>Имя и фамилия</span>
-                <input
-                  className="input"
-                  name="full_name"
-                  type="text"
-                  value={fullName}
-                  onChange={e => setFullName(e.target.value)}
-                  required
-                />
-              </label>
+              <>
+                <div className="role-picker" role="radiogroup" aria-label="Выберите роль">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={role === 'donor'}
+                    className={`role-option ${role === 'donor' ? 'active' : ''}`}
+                    data-testid="register-role-donor"
+                    disabled={busy}
+                    onClick={() => setRole('donor')}
+                  >
+                    <Icon name="gift" size="small" />
+                    <span>Хочу отдавать еду</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={role === 'volunteer'}
+                    className={`role-option ${role === 'volunteer' ? 'active' : ''}`}
+                    data-testid="register-role-volunteer"
+                    disabled={busy}
+                    onClick={() => setRole('volunteer')}
+                  >
+                    <Icon name="route" size="small" />
+                    <span>Хочу помогать как курьер-волонтёр</span>
+                  </button>
+                </div>
+
+                <label className="field" data-component="Field/text">
+                  <span>Имя</span>
+                  <input
+                    className="input"
+                    name="full_name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Айбек Алиев"
+                    value={fullName}
+                    onChange={e => setFullName(e.target.value)}
+                    required
+                  />
+                </label>
+
+                <label className="field" data-component="Field/tel">
+                  <span>Телефон</span>
+                  <input
+                    className="input"
+                    name="phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="+996 XXX XXX XXX"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    required
+                  />
+                </label>
+              </>
             )}
 
             <label className="field" data-component="Field/email">
@@ -113,6 +173,9 @@ export function LoginPage() {
                 className="input"
                 name="email"
                 type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="name@example.com"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 required
@@ -126,6 +189,7 @@ export function LoginPage() {
                   className="input"
                   name="code"
                   type="text"
+                  inputMode="numeric"
                   value={code}
                   onChange={e => setCode(e.target.value)}
                   required
@@ -138,7 +202,9 @@ export function LoginPage() {
                   className="input"
                   name="password"
                   type="password"
-                  minLength={6}
+                  autoComplete={mode === AUTH_MODE.REGISTER ? 'new-password' : 'current-password'}
+                  minLength={mode === AUTH_MODE.REGISTER ? 8 : undefined}
+                  placeholder={mode === AUTH_MODE.REGISTER ? 'Минимум 8 символов' : ''}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   required
@@ -146,40 +212,14 @@ export function LoginPage() {
               </label>
             )}
 
-            {mode === AUTH_MODE.REGISTER && (
-              <label className="field" data-component="Field/password">
-                <span>Повторите пароль</span>
-                <input
-                  className="input"
-                  name="password2"
-                  type="password"
-                  minLength={6}
-                  value={password2}
-                  onChange={e => setPassword2(e.target.value)}
-                  required
-                />
-              </label>
-            )}
-
             <Button type="submit" disabled={busy}>
               {mode === AUTH_MODE.REGISTER
-                ? 'Зарегистрироваться'
+                ? 'Создать аккаунт'
                 : mode === AUTH_MODE.VERIFY
                   ? 'Подтвердить email'
                   : 'Войти'}
             </Button>
           </form>
-
-          {mode === AUTH_MODE.LOGIN && (
-            <Button
-              variant="ghost"
-              icon="mail"
-              disabled={busy}
-              onClick={() => setMode(AUTH_MODE.VERIFY)}
-            >
-              Ввести код подтверждения email
-            </Button>
-          )}
 
           {demoRoles.length > 0 && (
             <>
@@ -205,9 +245,6 @@ export function LoginPage() {
                   <Icon name="chevron-right" />
                 </button>
               ))}
-              <p className="test-banner">
-                Общая тестовая среда для питча. Партнёры и пункты приёма демонстрационные.
-              </p>
             </>
           )}
         </div>

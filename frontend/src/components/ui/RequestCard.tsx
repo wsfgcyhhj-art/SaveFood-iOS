@@ -60,7 +60,9 @@ export function RequestCard({
         Подробнее
       </Button>
 
-      {isVolunteer && food.status === REQUEST_STATUS.CREATED && (
+      {isVolunteer &&
+        food.donor !== user?.id &&
+        (food.status === REQUEST_STATUS.CREATED || food.status === REQUEST_STATUS.READY_FOR_PICKUP) && (
         <>
           {onShowRoute && (
             <Button variant="secondary" disabled={busy} onClick={() => onShowRoute(food.id)}>

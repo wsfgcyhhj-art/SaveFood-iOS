@@ -5,7 +5,7 @@ const jsQR = require('jsqr');
 const { execFileSync } = require('node:child_process');
 
 async function login(page, label) {
-  await page.goto('/#auth');
+  await page.goto('/?demo=1#auth');
   await page.getByRole('button', { name: label, exact: true }).click();
   await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
 }
@@ -34,20 +34,19 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       await donor.getByLabel('Адрес в Бишкеке').fill('Бишкек, проспект Чуй');
       await donor.getByLabel('Время забора').fill('Сегодня до 21:00');
       await donor.getByRole('button', { name: 'Проверить через ИИ', exact: true }).click();
-      await expect(donor.getByRole('heading', { name: 'Проверьте результат' })).toBeVisible();
-      await expect(donor.getByText('Локальный fallback: анализ описания')).toBeVisible();
+      await expect(donor.getByRole('heading', { name: 'Результат' })).toBeVisible();
       const created = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
       await donor.getByRole('button', { name: 'Опубликовать заявку' }).click();
       const response = await created;
       expect(response.status()).toBe(201);
       const food = await response.json();
       const card = donor.locator(`[data-request-id="${food.id}"]`);
-      await expect(card.getByText('Создана', { exact: true })).toBeVisible();
+      await expect(card.getByText('Ожидает курьера', { exact: true })).toBeVisible();
       expect(food.photo).toContain('/media/');
       expect((await donor.request.get(food.photo)).status()).toBe(200);
       const before = Number((await donor.getByTestId('balance').innerText()).match(/\d+/)[0]);
       if (scenario === 'edible') {
-        await donor.evaluate(() => sessionStorage.setItem('savefood.access', 'expired'));
+        await donor.evaluate(() => localStorage.setItem('savefood.access', 'expired'));
         await donor.reload();
         await expect(donor.getByRole('heading', { name: 'Мои заявки', exact: true })).toBeVisible();
       }
@@ -115,25 +114,23 @@ test('manager creates, revokes and restores a volunteer through the UI', async (
   await expect(card.getByText('Верифицирован', { exact: true })).toBeVisible();
 });
 
-test('public registration, email confirmation and password login use the real API', async ({ page }) => {
+test('public registration and password login use the real API', async ({ page }) => {
   const email = `registration-${Date.now()}@example.test`;
   await page.goto('/#auth');
   await page.getByRole('button', { name: 'Регистрация', exact: true }).click();
-  await page.getByLabel('Имя и фамилия').fill('Проверка регистрации');
+  await page.getByTestId('register-role-donor').click();
+  await page.getByLabel('Имя').fill('Проверка регистрации');
+  await page.getByLabel('Телефон').fill('+996 555 010 203');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Пароль', { exact: true }).fill('Mvp-registration-test-123');
-  await page.getByLabel('Повторите пароль').fill('Mvp-registration-test-123');
-  await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
-  await expect(page.getByLabel('Код из письма')).toBeVisible();
-  const output = execFileSync('docker', ['compose', '-p', 'savefood', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
-    `from django.core.cache import cache; print(cache.get('otp:${email}'))`], { cwd: path.resolve(__dirname, '../..'), encoding: 'utf8' });
-  const code = output.trim().split('\n').at(-1);
-  expect(code).toMatch(/^\d{6}$/);
-  await page.getByLabel('Код из письма').fill(code);
-  await page.getByRole('button', { name: 'Подтвердить email', exact: true }).click();
-  await expect(page.getByLabel('Пароль', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Мои заявки', exact: true })).toBeVisible();
+  await expect(page.getByTestId('balance')).toHaveText('0 баллов');
+
+  await page.goto('/#profile');
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Пароль', { exact: true }).fill('Mvp-registration-test-123');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Мои заявки', exact: true })).toBeVisible();
-  await expect(page.getByTestId('balance')).toHaveText('0 баллов');
 });

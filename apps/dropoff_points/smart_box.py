@@ -65,6 +65,15 @@ def _resolve_smart_box_donor(user):
     return donor, False
 
 
+class SmartBoxStationOutputSerializer(serializers.Serializer):
+    box_id = serializers.CharField()
+    name = serializers.CharField()
+    address = serializers.CharField()
+    is_active = serializers.BooleanField()
+    is_full = serializers.BooleanField()
+    fill_percent = serializers.IntegerField()
+
+
 class SmartBoxScanInputSerializer(serializers.Serializer):
     photo = serializers.ImageField(required=True, help_text='Фотография продукта с камеры телефона')
     description = serializers.CharField(
@@ -104,6 +113,33 @@ class SmartBoxTelemetryOutputSerializer(serializers.Serializer):
     is_full = serializers.BooleanField()
     request_id = serializers.IntegerField(allow_null=True)
     request_status = serializers.CharField(allow_null=True)
+
+
+@extend_schema(tags=['Smart Boxes (Physical AI)'])
+class SmartBoxDetailView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        summary='Получение метаданных умного эко-бокса',
+        responses={200: SmartBoxStationOutputSerializer},
+    )
+    def get(self, request, box_id: str):
+        station = DropoffPoint.objects.filter(code=box_id).first()
+        if station is None:
+            raise NotFound(f'Станция "{box_id}" не найдена.')
+
+        return Response(
+            {
+                'box_id': station.code,
+                'name': station.name,
+                'address': station.address,
+                'is_active': station.is_active,
+                'is_full': station.is_full,
+                'fill_percent': station.fill_percent,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(tags=['Smart Boxes (Physical AI)'])

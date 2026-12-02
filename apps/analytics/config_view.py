@@ -103,8 +103,8 @@ DONOR_SAMPLE_PRESETS = (
 )
 
 STATUS_SHORT_LABELS = {
-    FoodRequestStatus.CREATED: 'Создана',
-    FoodRequestStatus.READY_FOR_PICKUP: 'Готова к забору',
+    FoodRequestStatus.CREATED: 'Ожидает курьера',
+    FoodRequestStatus.READY_FOR_PICKUP: 'Готова',
     FoodRequestStatus.ACCEPTED: 'Принята',
     FoodRequestStatus.PICKED_UP: 'Забрана',
     FoodRequestStatus.DELIVERED: 'Доставлена',
@@ -114,7 +114,7 @@ STATUS_SHORT_LABELS = {
 CATEGORY_SHORT_LABELS = {
     'EDIBLE': 'Съедобно',
     'RECYCLING': 'На переработку',
-    'NOT_FOOD': 'Не является едой',
+    'NOT_FOOD': 'Не еда',
 }
 
 STORAGE_SHORT_LABELS = {

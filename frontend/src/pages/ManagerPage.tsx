@@ -3,7 +3,6 @@ import { managerApi } from '../api/manager.api';
 import { BadgePill } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Icon } from '../components/ui/Icon';
 import { Modal } from '../components/ui/Modal';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -90,18 +89,12 @@ export function ManagerPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen={routeName} aria-busy={busy}>
-        <ScreenHeader title="Моя организация" subtitle="Команда, с которой меняется город" />
+        <ScreenHeader title="Организация" />
 
         <div className="scroll screen-enter">
           <div className="card">
-            <div className="row">
-              <div className="icon-box">
-                <Icon name="users" />
-              </div>
-              <span className="org-eyebrow">Волонтёрское движение</span>
-            </div>
             <h2>{org?.name || ''}</h2>
-            <BadgePill icon="shield-check">Верифицированная организация</BadgePill>
+            <BadgePill icon="shield-check">Верифицирована</BadgePill>
             <div className="org-stat">
               <div>
                 <strong className="number">{team.length}</strong>
@@ -119,7 +112,7 @@ export function ManagerPage() {
           </Button>
 
           <div className="row between">
-            <h3>Ваша команда</h3>
+            <h3>Команда</h3>
             <span className="caption muted">{team.length} чел.</span>
           </div>
 
@@ -173,7 +166,14 @@ export function ManagerPage() {
                 );
               })
             ) : (
-              <EmptyState message="Добавьте первого волонтёра." />
+              <EmptyState
+                message="Волонтёров пока нет."
+                action={
+                  <Button icon="plus" disabled={busy} onClick={() => go('invite')}>
+                    Добавить волонтёра
+                  </Button>
+                }
+              />
             )}
           </div>
         </div>

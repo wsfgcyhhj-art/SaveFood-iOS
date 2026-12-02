@@ -1,8 +1,12 @@
+import re
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
+PHONE_ALLOWED_RE = re.compile(r'^[+\d\s\-()]+$')
+PUBLIC_REGISTER_ROLES = (User.Role.DONOR, User.Role.VOLUNTEER)
 
 
 class EmptySerializer(serializers.Serializer):
@@ -15,23 +19,51 @@ class DemoLoginSerializer(serializers.Serializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
-    password2 = serializers.CharField(write_only=True)
+    password2 = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    role = serializers.ChoiceField(
+        choices=[(User.Role.DONOR, 'Отправитель'), (User.Role.VOLUNTEER, 'Волонтёр')],
+        required=False,
+        default=User.Role.DONOR,
+    )
 
     class Meta:
         model = User
-        fields = ['email', 'full_name', 'phone', 'password', 'password2']
+        fields = ['email', 'full_name', 'phone', 'role', 'password', 'password2']
+
+    def validate_full_name(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            raise serializers.ValidationError('Укажите имя.')
+        return cleaned
+
+    def validate_phone(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
+        digits = ''.join(ch for ch in cleaned if ch.isdigit())
+        if not PHONE_ALLOWED_RE.match(cleaned) or not (7 <= len(digits) <= 15):
+            raise serializers.ValidationError('Укажите корректный номер телефона (например, +996 555 123 456).')
+        return cleaned
 
     def validate(self, data):
-        if self.initial_data.get('role', 'donor') != 'donor':
+        raw_role = self.initial_data.get('role', User.Role.DONOR)
+        if raw_role not in PUBLIC_REGISTER_ROLES:
             raise serializers.ValidationError({'role': 'Роль назначается администратором или менеджером.'})
-        if data['password'] != data['password2']:
+        password2 = data.get('password2')
+        if password2 not in (None, '') and data['password'] != password2:
             raise serializers.ValidationError({'password2': 'Пароли не совпадают'})
         return data
 
     def create(self, validated_data):
-        validated_data.pop('password2')
+        validated_data.pop('password2', None)
         password = validated_data.pop('password')
-        validated_data['role'] = User.Role.DONOR
+        role = validated_data.get('role') or User.Role.DONOR
+        validated_data['role'] = role
+        if role == User.Role.VOLUNTEER:
+            validated_data['is_verified'] = True
+        if not getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False):
+            validated_data['is_email_verified'] = True
         user = User(**validated_data)
         user.set_password(password)
         user.save()
