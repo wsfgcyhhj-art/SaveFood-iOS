@@ -224,6 +224,7 @@ class SmartBoxScanView(APIView):
                         estimated_portions=int(ai_result.get('estimated_portions') or 0),
                         points_reward=points_earned,
                         points_awarded=award_now,
+                        contact_phone=getattr(donor, 'phone', '') or '',
                         latitude=station.latitude,
                         longitude=station.longitude,
                         address=station.address,

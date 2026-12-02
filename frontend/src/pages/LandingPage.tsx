@@ -4,6 +4,8 @@ import { requestsApi } from '../api/requests.api';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
+import { QrScannerModal } from '../components/ui/QrScannerModal';
 import { Skeleton } from '../components/ui/Skeleton';
 import { TabBar } from '../components/ui/TabBar';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +26,7 @@ export function LandingPage() {
   const [recent, setRecent] = useState<FoodRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [weeklyKg, setWeeklyKg] = useState(5);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const sliderActiveRef = useRef(false);
 
   const loadData = useCallback(async () => {
@@ -63,6 +66,18 @@ export function LandingPage() {
         <header className="screen-header">
           <BrandLogo />
           <div className="header-actions">
+            <button
+              type="button"
+              className="button secondary app-download-pill"
+              data-testid="header-qr-scan-btn"
+              aria-label="Сканировать QR"
+              onClick={() => setQrScannerOpen(true)}
+            >
+              <Icon name="camera" size="small" />
+              <span>
+                <span className="hide-xs">Сканировать </span>QR
+              </span>
+            </button>
             <Button
               variant="ghost"
               icon="user"
@@ -183,6 +198,7 @@ export function LandingPage() {
         </div>
 
         <TabBar active="home" />
+        <QrScannerModal open={qrScannerOpen} onClose={() => setQrScannerOpen(false)} />
       </article>
     </div>
   );

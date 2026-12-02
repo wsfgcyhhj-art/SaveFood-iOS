@@ -6,6 +6,7 @@ import { CategoryBadge } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
+import { QrScannerModal } from '../components/ui/QrScannerModal';
 import { RetryBanner } from '../components/ui/RetryBanner';
 import { SafetyStrip } from '../components/ui/SafetyStrip';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
@@ -35,6 +36,7 @@ export function DonorCreatePage() {
   } = useDonorDraft();
 
   const [busy, setBusy] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [retryError, setRetryError] = useState<unknown>(null);
   const [lastAction, setLastAction] = useState<'analyze' | 'publish' | null>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
@@ -306,7 +308,19 @@ export function DonorCreatePage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="create" aria-busy={busy}>
-        <ScreenHeader title="Отдать еду" />
+        <ScreenHeader
+          title="Отдать еду"
+          right={
+            <Button
+              variant="secondary"
+              icon="camera"
+              data-testid="create-qr-scan-btn"
+              onClick={() => setQrScannerOpen(true)}
+            >
+              Сканировать QR
+            </Button>
+          }
+        />
 
         <form
           id="food-form"
@@ -499,6 +513,7 @@ export function DonorCreatePage() {
         </form>
 
         <TabBar active="create" />
+        <QrScannerModal open={qrScannerOpen} onClose={() => setQrScannerOpen(false)} />
       </article>
     </div>
   );
