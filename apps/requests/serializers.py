@@ -92,6 +92,24 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        allowed = bool(
+            user
+            and user.is_authenticated
+            and (
+                user.pk in (instance.donor_id, instance.volunteer_id)
+                or user.role in ('admin', 'manager')
+                or user.is_staff
+            )
+        )
+        if not allowed:
+            # Телефон отправителя не должен попадать в публичную ленту и карту.
+            data.pop('contact_phone', None)
+        return data
+
     def validate_contact_phone(self, value):
         cleaned = (value or '').strip()
         digits = ''.join(ch for ch in cleaned if ch.isdigit())

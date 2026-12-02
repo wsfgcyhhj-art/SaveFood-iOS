@@ -14,6 +14,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.requests.ai_service import analyze_food_with_gemini, calculate_points_reward
@@ -109,6 +110,10 @@ class SmartBoxTelemetryOutputSerializer(serializers.Serializer):
 class SmartBoxScanView(APIView):
     permission_classes = [AllowAny]
     parser_classes = [MultiPartParser, FormParser]
+    # Каждый запрос = платный вызов Gemini + команда открытия отсека,
+    # поэтому эндпоинт ограничен по частоте.
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'box_scan'
 
     @extend_schema(
         summary='Сканирование продукта у умного эко-бокса',
