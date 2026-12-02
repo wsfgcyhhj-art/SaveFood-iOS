@@ -79,6 +79,13 @@ export function StatusBadge({ status, neutral = false }: { status: RequestStatus
 
 export function FacilityBadge({ kind }: { kind: FacilityKind }) {
   const { getFacilityLabel } = useConfig();
+  if (kind === FACILITY_KIND.SMART_BOX) {
+    return (
+      <BadgePill tone="green" icon="package">
+        {getFacilityLabel(FACILITY_KIND.SMART_BOX)}
+      </BadgePill>
+    );
+  }
   if (kind === FACILITY_KIND.COMPOST) {
     return (
       <BadgePill tone="amber" icon="recycle">

@@ -396,11 +396,19 @@ class AdminDropoffPointSerializer(serializers.ModelSerializer):
         kind = attrs.get('facility_kind')
         point_type = attrs.get('type')
         if kind:
-            attrs['type'] = DropoffPointType.EDIBLE if kind == FacilityKind.SHELTER else DropoffPointType.RECYCLING
+            if kind == FacilityKind.SMART_BOX:
+                attrs['type'] = DropoffPointType.SMART_BOX
+            elif kind == FacilityKind.SHELTER:
+                attrs['type'] = DropoffPointType.EDIBLE
+            else:
+                attrs['type'] = DropoffPointType.RECYCLING
         elif point_type and not self.instance:
-            attrs['facility_kind'] = (
-                FacilityKind.SHELTER if point_type == DropoffPointType.EDIBLE else FacilityKind.FARM
-            )
+            if point_type == DropoffPointType.SMART_BOX:
+                attrs['facility_kind'] = FacilityKind.SMART_BOX
+            elif point_type == DropoffPointType.EDIBLE:
+                attrs['facility_kind'] = FacilityKind.SHELTER
+            else:
+                attrs['facility_kind'] = FacilityKind.FARM
         elif not kind and not point_type and not self.instance:
             attrs['facility_kind'] = FacilityKind.SHELTER
             attrs['type'] = DropoffPointType.EDIBLE

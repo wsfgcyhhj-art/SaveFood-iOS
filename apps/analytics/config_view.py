@@ -104,6 +104,7 @@ DONOR_SAMPLE_PRESETS = (
 
 STATUS_SHORT_LABELS = {
     FoodRequestStatus.CREATED: 'Создана',
+    FoodRequestStatus.READY_FOR_PICKUP: 'Готова к забору',
     FoodRequestStatus.ACCEPTED: 'Принята',
     FoodRequestStatus.PICKED_UP: 'Забрана',
     FoodRequestStatus.DELIVERED: 'Доставлена',

@@ -6,7 +6,7 @@ from django.core.files import File
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.dropoff_points.models import DropoffPoint
+from apps.dropoff_points.models import DropoffPoint, DropoffPointType, FacilityKind
 from apps.organizations.models import Organization
 from apps.requests.ai_service import calculate_points_reward
 from apps.requests.models import FoodRequest
@@ -72,6 +72,21 @@ class Command(BaseCommand):
                 'type': kind, 'address': address, 'latitude': lat, 'longitude': lng,
                 'working_hours': 'Демо, по договорённости',
             })
+        DropoffPoint.objects.update_or_create(
+            code='station_01',
+            defaults={
+                'name': 'Умный эко-бокс SaveFood №1 — Бишкек',
+                'type': DropoffPointType.SMART_BOX,
+                'facility_kind': FacilityKind.SMART_BOX,
+                'address': 'Бишкек, проспект Чуй, 155 (Умный эко-бокс №1)',
+                'latitude': '42.874600',
+                'longitude': '74.569800',
+                'working_hours': '24/7',
+                'is_active': True,
+                'is_full': False,
+                'fill_percent': 0,
+            },
+        )
         rewards = [
             ('Народный', 'Демо: скидка 200 сом на продукты', 300),
             ('Sierra Coffee', 'Демо: кофе и круассан', 150),

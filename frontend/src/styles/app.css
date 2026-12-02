@@ -346,3 +346,42 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
     width: 100%;
   }
 }
+
+/* Smart Eco-Box (Physical AI) */
+.smart-box-station-card {
+  gap: 6px;
+}
+
+.smart-box-camera-btn {
+  min-height: 190px;
+  padding: 20px;
+  text-align: center;
+}
+
+.smart-box-verdict {
+  padding: 20px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 2px solid #16A34A;
+  background: #DCFCE7;
+  color: #0F1F17;
+}
+
+.smart-box-verdict--recycle {
+  border-color: #F59E0B;
+  background: #FEF3C7;
+}
+
+.smart-box-verdict--not_food {
+  border-color: #F04438;
+  background: #FEE4E2;
+  color: #912018;
+}
+
+.smart-box-points {
+  font-size: 16px;
+  font-weight: 800;
+  color: #15803D;
+}

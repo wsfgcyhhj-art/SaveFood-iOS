@@ -17,6 +17,10 @@ function normalizeInitialLocation(): void {
   if (reqMatch && !window.location.hash) {
     window.history.replaceState(null, '', `/#request/${reqMatch[1]}`);
   }
+  const boxMatch = /^\/box\/([^/]+)\/?$/.exec(window.location.pathname);
+  if (boxMatch && !window.location.hash) {
+    window.history.replaceState(null, '', `/#box/${boxMatch[1]}`);
+  }
 }
 
 function parseHash(rawHash: string): ParsedRoute {

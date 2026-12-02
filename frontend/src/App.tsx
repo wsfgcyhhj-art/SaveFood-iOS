@@ -19,6 +19,7 @@ import { ManagerPage } from './pages/ManagerPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RequestDetailPage } from './pages/RequestDetailPage';
 import { RewardsShopPage } from './pages/RewardsShopPage';
+import { SmartBoxScanPage } from './pages/SmartBoxScanPage';
 import { VolunteerMapPage } from './pages/VolunteerMapPage';
 import type { User, UserRole } from './types';
 import { USER_ROLE } from './types';
@@ -152,6 +153,8 @@ function AppRouter() {
         return <FarmerCabinetPage />;
       case 'profile':
         return <ProfilePage onOpenInstall={openInstall} />;
+      case 'box':
+        return <SmartBoxScanPage />;
       case 'admin':
         return <AdminCommandCenterPage />;
       default:
