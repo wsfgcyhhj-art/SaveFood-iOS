@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { isAbortError } from '../api/client';
 import { requestsApi } from '../api/requests.api';
 import { rewardsApi } from '../api/rewards.api';
 import { EcoMap, type EcoMapCircle, type EcoMapMarker } from '../components/map/EcoMap';
@@ -9,6 +10,7 @@ import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
 import { PatronageCard } from '../components/ui/PatronageCard';
 import { RequestCard } from '../components/ui/RequestCard';
+import { RetryBanner } from '../components/ui/RetryBanner';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
 import { TabBar } from '../components/ui/TabBar';
@@ -72,20 +74,24 @@ export function VolunteerMapPage() {
   const [proof, setProof] = useState<DeliveryProofState>(emptyProof);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<unknown>(null);
 
   const proofUrlRef = useRef(proof.photoUrl);
   proofUrlRef.current = proof.photoUrl;
   const mapScrollRef = useRef<HTMLDivElement>(null);
   const earnedIdsRef = useRef<Set<number>>(new Set());
   const prevDeliveryFoodIdRef = useRef<number | null>(null);
+  const deliverAbortRef = useRef<AbortController | null>(null);
 
   const clearProof = useCallback(() => {
     if (proofUrlRef.current) URL.revokeObjectURL(proofUrlRef.current);
     setProof(emptyProof());
+    setDeliveryError(null);
   }, []);
 
   useEffect(() => {
     return () => {
+      deliverAbortRef.current?.abort();
       if (proofUrlRef.current) URL.revokeObjectURL(proofUrlRef.current);
     };
   }, []);
@@ -153,12 +159,14 @@ export function VolunteerMapPage() {
   useEffect(() => {
     setLoading(true);
     void loadScreen();
-    if (!isVolunteerDeliveriesList) return undefined;
+    if (isDetailAction) return undefined;
     const timer = window.setInterval(() => {
-      void loadScreen();
+      if (!document.hidden) {
+        void loadScreen();
+      }
     }, 7000);
     return () => window.clearInterval(timer);
-  }, [isVolunteerDeliveriesList, loadScreen]);
+  }, [isDetailAction, loadScreen]);
 
   const handleAccept = async (reqId: number) => {
     setBusy(true);
@@ -187,6 +195,8 @@ export function VolunteerMapPage() {
   const handleDeliveryPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
     if (!raw) return;
+    deliverAbortRef.current?.abort();
+    setDeliveryError(null);
     setBusy(true);
     try {
       const valid = validateImageFile(raw);
@@ -229,14 +239,24 @@ export function VolunteerMapPage() {
   };
 
   const handleFinishDelivery = async (reqId: number, dropoffPointId: number) => {
+    deliverAbortRef.current?.abort();
+    const controller = new AbortController();
+    deliverAbortRef.current = controller;
+
     setBusy(true);
+    setDeliveryError(null);
     try {
-      const delivered = await requestsApi.deliver(reqId, {
-        dropoff_point_id: dropoffPointId,
-        delivery_photo: proof.file,
-        delivery_lat: proof.lat,
-        delivery_lng: proof.lng,
-      });
+      const delivered = await requestsApi.deliver(
+        reqId,
+        {
+          dropoff_point_id: dropoffPointId,
+          delivery_photo: proof.file,
+          delivery_lat: proof.lat,
+          delivery_lng: proof.lng,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       clearProof();
       showMessage(
         delivered.gps_verified && delivered.delivery_distance_m !== null
@@ -245,9 +265,13 @@ export function VolunteerMapPage() {
       );
       go('delivery');
     } catch (err) {
-      showError(err);
+      if (!isAbortError(err)) {
+        setDeliveryError(err);
+      }
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
     }
   };
 
@@ -416,13 +440,9 @@ export function VolunteerMapPage() {
                     ))}
                   </select>
                 </label>
-                <p className="caption muted">
-                  Ближайшая по прямой: {chosenPoint.address}. Подтвердите возможность приёма заранее.
-                </p>
                 <p id="route-estimate">
-                  ~{chosenPoint.distance.toFixed(1)} км по прямой · ~
-                  {Math.max(1, Math.ceil((chosenPoint.distance / speedKmh) * 60))} мин при {speedKmh}{' '}
-                  км/ч. Не дорожный прогноз.
+                  ~{chosenPoint.distance.toFixed(1)} км · ~
+                  {Math.max(1, Math.ceil((chosenPoint.distance / speedKmh) * 60))} мин
                 </p>
                 <a
                   id="two-gis"
@@ -448,11 +468,8 @@ export function VolunteerMapPage() {
             )}
 
             <section className="card antifraud-card" data-testid="delivery-antifraud-card">
-              <h3>Подтверждение передачи (Фото + GPS)</h3>
-              <p className="caption muted">
-                Сделайте фото передачи на точке и подтвердите геолокацию — это защищает рейтинг и
-                ускоряет верификацию.
-              </p>
+              <h3>Фото и GPS</h3>
+              <p className="caption muted">Сделайте фото передачи на точке.</p>
               {proof.photoUrl && (
                 <img
                   className="delivery-proof-preview"
@@ -484,8 +501,8 @@ export function VolunteerMapPage() {
                 onClick={handleDetectGps}
               >
                 {proof.lat !== null
-                  ? 'Обновить GPS-координаты'
-                  : 'Определить мою геолокацию (GPS)'}
+                  ? 'Обновить GPS'
+                  : 'Определить GPS'}
               </Button>
               {distM !== null && (
                 <div
@@ -502,6 +519,16 @@ export function VolunteerMapPage() {
               )}
               {proof.gpsError && <p className="error-message">{proof.gpsError}</p>}
             </section>
+            {deliveryError !== null && chosenPoint && (
+              <RetryBanner
+                error={deliveryError}
+                busy={busy}
+                preserveHint="Фото и GPS-координаты сохранены — нажмите «Повторить»."
+                onRetry={() => {
+                  void handleFinishDelivery(food.id, chosenPoint.id);
+                }}
+              />
+            )}
           </div>
 
           <footer className="screen-footer">
@@ -525,7 +552,7 @@ export function VolunteerMapPage() {
     return (
       <div className="shell">
         <article className="screen" data-screen="delivery" aria-busy={busy}>
-          <ScreenHeader title="Мои доставки" subtitle="Статусы обновляются автоматически" />
+          <ScreenHeader title="Мои доставки" />
 
           <div className="scroll screen-enter">
             <PatronageCard patronage={patronage} onChange={setPatronage} />
@@ -538,7 +565,14 @@ export function VolunteerMapPage() {
                   <RequestCard key={r.id} food={r} showOwnerActions={false} busy={busy} />
                 ))
               ) : (
-                <EmptyState message="Заявок пока нет." />
+                <EmptyState
+                  message="Пока нет доставок."
+                  action={
+                    <Button icon="map" onClick={() => go('map')}>
+                      Смотреть заявки
+                    </Button>
+                  }
+                />
               )}
             </div>
           </div>
@@ -636,10 +670,7 @@ export function VolunteerMapPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen={routeName} aria-busy={busy}>
-        <ScreenHeader
-          title="Заявки рядом"
-          subtitle={`${config?.city ?? 'Город'} · интерактивная карта`}
-        />
+        <ScreenHeader title="Заявки рядом" />
 
         <div className="scroll screen-enter">
           <div className="filters">
@@ -740,14 +771,34 @@ export function VolunteerMapPage() {
                 />
               ))
             ) : (
-              <EmptyState message="Подходящих активных заявок нет." />
+              <EmptyState
+                message="Активных заявок нет."
+                action={
+                  filter !== MAP_FILTER.ALL || appliedQuery ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setFilter(MAP_FILTER.ALL);
+                        setSearchInput('');
+                        setAppliedQuery('');
+                      }}
+                    >
+                      Сбросить фильтры
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        void loadScreen();
+                      }}
+                    >
+                      Обновить
+                    </Button>
+                  )
+                }
+              />
             )}
           </div>
-
-          <p className="test-banner">
-            Demo-точки обозначают районы города и пригорода. Приём еды реальными организациями не
-            подтверждён.
-          </p>
         </div>
 
         <TabBar active="map" />

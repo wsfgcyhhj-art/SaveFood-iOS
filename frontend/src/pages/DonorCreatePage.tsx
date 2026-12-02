@@ -1,10 +1,12 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { isAbortError } from '../api/client';
 import { requestsApi } from '../api/requests.api';
 import { LocationPickerMap } from '../components/map/LocationPickerMap';
-import { BadgePill, CategoryBadge } from '../components/ui/BadgePill';
+import { CategoryBadge } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
+import { RetryBanner } from '../components/ui/RetryBanner';
 import { SafetyStrip } from '../components/ui/SafetyStrip';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { TabBar } from '../components/ui/TabBar';
@@ -12,7 +14,7 @@ import { useConfig } from '../context/ConfigContext';
 import { useDonorDraft } from '../context/DonorDraftContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
-import type { DonorSamplePreset, FoodFormDraft } from '../types';
+import type { FoodFormDraft } from '../types';
 import { FOOD_CATEGORY } from '../types';
 
 export function DonorCreatePage() {
@@ -28,38 +30,29 @@ export function DonorCreatePage() {
     updateField,
     setCoordinates,
     selectPhoto,
-    applyPreset,
     setAnalysis,
     resetDraft,
   } = useDonorDraft();
 
   const [busy, setBusy] = useState(false);
+  const [retryError, setRetryError] = useState<unknown>(null);
+  const [lastAction, setLastAction] = useState<'analyze' | 'publish' | null>(null);
+  const requestAbortRef = useRef<AbortController | null>(null);
 
-  const presets = config?.dictionaries.donor_sample_presets ?? [];
+  useEffect(() => {
+    return () => {
+      requestAbortRef.current?.abort();
+    };
+  }, []);
 
   const handlePhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
     if (!raw) return;
+    requestAbortRef.current?.abort();
+    setRetryError(null);
     setBusy(true);
     try {
       await selectPhoto(raw);
-    } catch (err) {
-      showError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDemoPhoto = async () => {
-    const first = presets[0];
-    const url = first?.image_url ?? '/assets/plov.jpg';
-    setBusy(true);
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Фото недоступно.');
-      const blob = await response.blob();
-      await selectPhoto(new File([blob], 'demo-food.jpg', { type: blob.type || 'image/jpeg' }));
-      showMessage('Готово. Данные обновлены.');
     } catch (err) {
       showError(err);
     } finally {
@@ -72,7 +65,13 @@ export function DonorCreatePage() {
       showError(new Error('Добавьте фото еды.'));
       return;
     }
+    requestAbortRef.current?.abort();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
+
     setBusy(true);
+    setRetryError(null);
+    setLastAction('analyze');
     const body = new FormData();
     body.set('photo', draftFile);
     body.set('weight_kg', draftForm.weight_kg);
@@ -87,26 +86,20 @@ export function DonorCreatePage() {
     );
     go('analyzing');
     try {
-      const verdictResult = await requestsApi.analyzeFood(body);
+      const verdictResult = await requestsApi.analyzeFood(body, controller.signal);
+      if (controller.signal.aborted) return;
       setAnalysis(verdictResult);
+      setLastAction(null);
       go('verdict');
     } catch (err) {
-      go('create');
-      showError(err);
+      if (!isAbortError(err)) {
+        go('create');
+        setRetryError(err);
+      }
     } finally {
-      setBusy(false);
-    }
-  };
-
-  const handlePresetClick = async (preset: DonorSamplePreset) => {
-    setBusy(true);
-    try {
-      const { nextForm, nextFile } = await applyPreset(preset);
-      showMessage('Демо-образец выбран. Проверьте адрес и условия перед публикацией.');
-      await runAnalyze(nextForm, nextFile);
-    } catch (err) {
-      showError(err);
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
     }
   };
 
@@ -125,7 +118,13 @@ export function DonorCreatePage() {
       return;
     }
 
+    requestAbortRef.current?.abort();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
+
     setBusy(true);
+    setRetryError(null);
+    setLastAction('publish');
     try {
       const body = new FormData();
       (Object.entries(form) as [keyof FoodFormDraft, string][]).forEach(([k, v]) => {
@@ -133,17 +132,23 @@ export function DonorCreatePage() {
       });
       body.set('photo', file);
       if (editId) {
-        await requestsApi.update(editId, body);
+        await requestsApi.update(editId, body, controller.signal);
       } else {
-        await requestsApi.create(body);
+        await requestsApi.create(body, controller.signal);
       }
+      if (controller.signal.aborted) return;
+      setLastAction(null);
       resetDraft();
       showMessage('Заявка сохранена. Статус — Создана.');
       go('tracker');
     } catch (err) {
-      showError(err);
+      if (!isAbortError(err)) {
+        setRetryError(err);
+      }
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
     }
   };
 
@@ -151,15 +156,15 @@ export function DonorCreatePage() {
     return (
       <div className="shell">
         <article className="screen" data-screen="analyzing" aria-busy="true">
-          <ScreenHeader title="Проверяем еду" />
+          <ScreenHeader title="Проверка фото" />
           <div className="scroll center">
             <div className="vision-scanner">
               <img src={photoUrl} alt="Анализируемое фото" />
               <span className="scan-line" />
             </div>
             <Icon name="loader-circle" size="spinner" />
-            <h2>Анализируем фото и описание…</h2>
-            <p>Gemini Vision анализирует свежесть, состав и упаковку…</p>
+            <h2>Анализируем фото…</h2>
+            <p>Определяем категорию и хранение</p>
           </div>
         </article>
       </div>
@@ -173,7 +178,7 @@ export function DonorCreatePage() {
           <article className="screen" data-screen="verdict">
             <EmptyState
               message="Сначала загрузите фото и выполните анализ."
-              action={<Button onClick={() => go('create')}>Создать заявку</Button>}
+              action={<Button onClick={() => go('create')}>Отдать еду</Button>}
             />
           </article>
         </div>
@@ -187,17 +192,21 @@ export function DonorCreatePage() {
     return (
       <div className="shell">
         <article className="screen" data-screen="verdict" aria-busy={busy}>
-          <ScreenHeader
-            title="Проверьте результат"
-            subtitle={isNotFood ? 'Шаг 3 из 3 · Проверьте фото' : 'Шаг 3 из 3 · Еда готова к спасению'}
-            backRoute="create"
-          />
+          <ScreenHeader title="Результат" backRoute="create" />
 
           <div className="scroll content narrow screen-enter">
+            {retryError !== null && lastAction === 'publish' && (
+              <RetryBanner
+                error={retryError}
+                busy={busy}
+                onRetry={() => {
+                  void handlePublish();
+                }}
+              />
+            )}
             {photoUrl && (
               <div className="photo-wrap">
                 <img className="food-photo" src={photoUrl} alt="Фото еды" />
-                <BadgePill icon="sparkles">Предварительная оценка ИИ</BadgePill>
               </div>
             )}
 
@@ -222,8 +231,7 @@ export function DonorCreatePage() {
               >
                 <Icon name="sparkles" />
                 <div>
-                  <strong>Фото не совпадает с описанием.</strong> ИИ оценил реальный объект на
-                  снимке — проверьте данные перед публикацией.
+                  <strong>Фото не совпадает с описанием.</strong> Проверьте данные перед публикацией.
                 </div>
               </div>
             )}
@@ -243,28 +251,17 @@ export function DonorCreatePage() {
                     safeWindowHours={analysis.safe_window_hours}
                     estimatedPortions={analysis.estimated_portions}
                   />
-                  <div className="verdict-metrics">
-                    <strong>
-                      {analysis.ai_category === FOOD_CATEGORY.EDIBLE
-                        ? `~${(analysis.co2_saved_kg ?? Number(form.weight_kg) * co2Factor).toFixed(1)} кг CO₂`
-                        : 'Эффект переработки не рассчитан'}
-                    </strong>
-                    <small>
-                      Ориентировочный эффект для съедобной еды. Не оценка безопасности.
-                    </small>
-                  </div>
-                  <p className="caption muted">
-                    Уверенность: API не передаёт численную оценку. Нужен осмотр волонтёра.
-                  </p>
+                  {analysis.ai_category === FOOD_CATEGORY.EDIBLE && (
+                    <div className="verdict-metrics">
+                      <strong>
+                        ~{(analysis.co2_saved_kg ?? Number(form.weight_kg) * co2Factor).toFixed(1)} кг CO₂
+                      </strong>
+                    </div>
+                  )}
                 </>
               )}
 
               <p>{analysis.ai_comment}</p>
-              <p className="caption muted">
-                {analysis.source === 'gemini'
-                  ? 'Gemini Vision: фото и описание'
-                  : 'Локальный fallback: анализ описания'}
-              </p>
             </div>
 
             {!isNotFood && (
@@ -272,7 +269,7 @@ export function DonorCreatePage() {
                 <Icon name="gift" size="large" />
                 <div className="column gap4">
                   <strong>+{analysis.points_reward} баллов</strong>
-                  <span>после подтверждения забора</span>
+                  <span>после забора</span>
                 </div>
               </div>
             )}
@@ -284,7 +281,7 @@ export function DonorCreatePage() {
               {form.contact_phone && <p className="caption">{form.contact_phone}</p>}
             </div>
 
-            <SafetyNote text="Окончательная категория и баллы определяются сервером. Волонтёр проверяет состояние еды." />
+            <SafetyNote text="Волонтёр осмотрит еду при заборе." />
           </div>
 
           <footer className="screen-footer">
@@ -309,7 +306,7 @@ export function DonorCreatePage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="create" aria-busy={busy}>
-        <ScreenHeader title="Отдать еду" subtitle="Фото, описание и место забора" />
+        <ScreenHeader title="Отдать еду" />
 
         <form
           id="food-form"
@@ -318,6 +315,15 @@ export function DonorCreatePage() {
             void handleFormSubmit(e);
           }}
         >
+          {retryError !== null && lastAction === 'analyze' && (
+            <RetryBanner
+              error={retryError}
+              busy={busy}
+              onRetry={() => {
+                void runAnalyze(form, file);
+              }}
+            />
+          )}
           {photoUrl && <img className="food-photo" src={photoUrl} alt="Выбранное фото еды" />}
 
           <label className="upload">
@@ -335,45 +341,6 @@ export function DonorCreatePage() {
               }}
             />
           </label>
-
-          <Button
-            variant="ghost"
-            icon="camera"
-            disabled={busy}
-            onClick={() => {
-              void handleDemoPhoto();
-            }}
-          >
-            Использовать фото для демо
-          </Button>
-
-          {presets.length > 0 && (
-            <>
-              <div className="presets">
-                {presets.map(preset => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    className="preset"
-                    disabled={busy}
-                    onClick={() => {
-                      void handlePresetClick(preset);
-                    }}
-                  >
-                    <img src={preset.image_url} alt="" />
-                    <span>{preset.label}</span>
-                  </button>
-                ))}
-              </div>
-              <small>
-                Фото образцов: ProjectManhattan (CC0); Nick Saltmarsh (
-                <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">
-                  CC BY 2.0
-                </a>
-                ), Wikimedia Commons, уменьшены для веба.
-              </small>
-            </>
-          )}
 
           <label className="field">
             <span>Название еды</span>
@@ -406,6 +373,7 @@ export function DonorCreatePage() {
                 className="input"
                 name="weight_kg"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 value={form.weight_kg}
                 onChange={e => updateField('weight_kg', e.target.value)}
@@ -418,6 +386,7 @@ export function DonorCreatePage() {
                 className="input"
                 name="portions"
                 type="number"
+                inputMode="numeric"
                 step="any"
                 value={form.portions}
                 onChange={e => updateField('portions', e.target.value)}
@@ -455,6 +424,8 @@ export function DonorCreatePage() {
               className="input"
               name="contact_phone"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               placeholder="+996 XXX XXX XXX"
               value={form.contact_phone}
               onChange={e => updateField('contact_phone', e.target.value)}

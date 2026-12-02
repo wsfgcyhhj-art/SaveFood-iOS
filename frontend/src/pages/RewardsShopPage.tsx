@@ -12,12 +12,14 @@ import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
 import { TabBar } from '../components/ui/TabBar';
 import { useAuth } from '../context/AuthContext';
+import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { Reward, UserCoupon } from '../types';
 import { celebrate, partnerVariant } from '../utils/format';
 
 export function RewardsShopPage() {
   const { user, refreshUser } = useAuth();
+  const { go } = useRouter();
   const { showMessage, showError } = useToast();
 
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -32,6 +34,7 @@ export function RewardsShopPage() {
       const [rew, myCoup] = await Promise.all([
         rewardsApi.listRewards(),
         rewardsApi.listMyCoupons(),
+        refreshUser(),
       ]);
       setRewards(rew);
       setCoupons(myCoup);
@@ -40,7 +43,7 @@ export function RewardsShopPage() {
     } finally {
       setLoading(false);
     }
-  }, [showError]);
+  }, [refreshUser, showError]);
 
   useEffect(() => {
     void loadShop();
@@ -82,13 +85,13 @@ export function RewardsShopPage() {
   return (
     <div className="shell">
       <article className="screen" data-screen="rewards" aria-busy={busy}>
-        <ScreenHeader title="Бонусы за добро" subtitle="Предложения от партнёров" />
+        <ScreenHeader title="Бонусы" />
 
         <div className="scroll screen-enter">
           <BalanceCard />
 
           <div className="row between">
-            <h3>Выберите свою награду</h3>
+            <h3>Награды</h3>
             <Icon name="gift" />
           </div>
 
@@ -151,7 +154,14 @@ export function RewardsShopPage() {
               </div>
             ))
           ) : (
-            <EmptyState message="Купленные купоны появятся здесь." />
+            <EmptyState
+              message="Купонов пока нет."
+              action={
+                <Button variant="secondary" onClick={() => go('create')}>
+                  Отдать еду
+                </Button>
+              }
+            />
           )}
         </div>
 
@@ -192,8 +202,7 @@ export function RewardsShopPage() {
                 {selectedCoupon.is_used ? 'Купон использован' : 'Действует после активации'}
               </span>
               <p className="modal-note">
-                Списано {selectedCoupon.points_spent} баллов · Demo-купон не действует на реальной
-                кассе.
+                Списано {selectedCoupon.points_spent} баллов
               </p>
               <Button onClick={() => setSelectedCoupon(null)}>Готово</Button>
               <Button

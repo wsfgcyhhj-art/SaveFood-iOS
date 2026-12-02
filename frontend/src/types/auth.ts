@@ -39,8 +39,18 @@ export interface LoginPayload {
 export interface RegisterPayload {
   full_name: string;
   email: string;
+  phone: string;
   password: string;
-  password2: string;
+  password2?: string;
+  role: 'donor' | 'volunteer';
+}
+
+export interface RegisterResponse {
+  detail: string;
+  requires_email_verification?: boolean;
+  access?: string;
+  refresh?: string;
+  role?: UserRole;
 }
 
 export interface VerifyEmailPayload {

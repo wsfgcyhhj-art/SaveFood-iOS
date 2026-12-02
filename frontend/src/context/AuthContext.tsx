@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authApi } from '../api/auth.api';
 import { hasSession, setTokens, setUnauthorizedHandler } from '../api/client';
-import type { LoginPayload, User, UserRole } from '../types';
+import type { LoginPayload, RegisterPayload, User, UserRole } from '../types';
 import { USER_ROLE } from '../types';
 import { useRouter } from './RouterContext';
 import { useToast } from './ToastContext';
@@ -12,6 +12,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   refreshUser: () => Promise<User | null>;
   loginWithPassword: (payload: LoginPayload) => Promise<User>;
+  registerAccount: (payload: RegisterPayload) => Promise<{ verified: boolean }>;
   loginWithDemo: (role: UserRole) => Promise<User>;
   logout: () => void;
 }
@@ -109,6 +110,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [navigateAfterLogin],
   );
 
+  const registerAccount = useCallback(
+    async (payload: RegisterPayload): Promise<{ verified: boolean }> => {
+      const res = await authApi.register(payload);
+      if (res.access && res.refresh) {
+        setTokens({ access: res.access, refresh: res.refresh });
+        const me = await authApi.getMe();
+        setUser(me);
+        navigateAfterLogin(me, false);
+        return { verified: true };
+      }
+      return { verified: false };
+    },
+    [navigateAfterLogin],
+  );
+
   const loginWithDemo = useCallback(
     async (role: UserRole): Promise<User> => {
       const tokens = await authApi.demoLogin(role);
@@ -135,10 +151,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: Boolean(user && (user.role === USER_ROLE.ADMIN || user.is_staff)),
       refreshUser,
       loginWithPassword,
+      registerAccount,
       loginWithDemo,
       logout,
     }),
-    [user, loading, refreshUser, loginWithPassword, loginWithDemo, logout],
+    [user, loading, refreshUser, loginWithPassword, registerAccount, loginWithDemo, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

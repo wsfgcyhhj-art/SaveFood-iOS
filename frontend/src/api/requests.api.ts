@@ -8,6 +8,7 @@ import type {
   VisionVerdict,
 } from '../types';
 import { apiRequest, fetchAll } from './client';
+import { NETWORK_TIMEOUTS } from './network';
 
 export const requestsApi = {
   listRecent: async (limit = 4): Promise<FoodRequest[]> => {
@@ -21,12 +22,27 @@ export const requestsApi = {
   listAll: (): Promise<FoodRequest[]> => fetchAll<FoodRequest>('requests/', false),
   listMine: (): Promise<FoodRequest[]> => fetchAll<FoodRequest>('requests/my/'),
   getById: (id: number): Promise<FoodRequest> => apiRequest<FoodRequest>(`requests/${id}/`),
-  analyzeFood: (formData: FormData): Promise<VisionVerdict> =>
-    apiRequest<VisionVerdict>('ai/analyze-food/', { method: 'POST', body: formData }),
-  create: (formData: FormData): Promise<FoodRequest> =>
-    apiRequest<FoodRequest>('requests/', { method: 'POST', body: formData }),
-  update: (id: number, formData: FormData): Promise<FoodRequest> =>
-    apiRequest<FoodRequest>(`requests/${id}/`, { method: 'PATCH', body: formData }),
+  analyzeFood: (formData: FormData, signal?: AbortSignal): Promise<VisionVerdict> =>
+    apiRequest<VisionVerdict>('ai/analyze-food/', {
+      method: 'POST',
+      body: formData,
+      timeoutMs: NETWORK_TIMEOUTS.AI_UPLOAD_MS,
+      signal,
+    }),
+  create: (formData: FormData, signal?: AbortSignal): Promise<FoodRequest> =>
+    apiRequest<FoodRequest>('requests/', {
+      method: 'POST',
+      body: formData,
+      timeoutMs: NETWORK_TIMEOUTS.MEDIA_UPLOAD_MS,
+      signal,
+    }),
+  update: (id: number, formData: FormData, signal?: AbortSignal): Promise<FoodRequest> =>
+    apiRequest<FoodRequest>(`requests/${id}/`, {
+      method: 'PATCH',
+      body: formData,
+      timeoutMs: NETWORK_TIMEOUTS.MEDIA_UPLOAD_MS,
+      signal,
+    }),
   remove: (id: number): Promise<void> => apiRequest<void>(`requests/${id}/`, { method: 'DELETE' }),
   accept: (id: number): Promise<FoodRequest> =>
     apiRequest<FoodRequest>(`requests/${id}/accept/`, { method: 'PATCH' }),
@@ -35,7 +51,7 @@ export const requestsApi = {
       method: 'PATCH',
       body: { final_category: finalCategory },
     }),
-  deliver: (id: number, payload: DeliverPayload): Promise<FoodRequest> => {
+  deliver: (id: number, payload: DeliverPayload, signal?: AbortSignal): Promise<FoodRequest> => {
     const hasExtras = Boolean(
       payload.delivery_photo ||
         (payload.delivery_lat !== null &&
@@ -51,11 +67,17 @@ export const requestsApi = {
         fd.set('delivery_lat', String(payload.delivery_lat));
         fd.set('delivery_lng', String(payload.delivery_lng));
       }
-      return apiRequest<FoodRequest>(`requests/${id}/deliver/`, { method: 'PATCH', body: fd });
+      return apiRequest<FoodRequest>(`requests/${id}/deliver/`, {
+        method: 'PATCH',
+        body: fd,
+        timeoutMs: NETWORK_TIMEOUTS.MEDIA_UPLOAD_MS,
+        signal,
+      });
     }
     return apiRequest<FoodRequest>(`requests/${id}/deliver/`, {
       method: 'PATCH',
       body: { dropoff_point_id: payload.dropoff_point_id },
+      signal,
     });
   },
   listDropoffPoints: (): Promise<DropoffPoint[]> => fetchAll<DropoffPoint>('dropoff-points/', false),

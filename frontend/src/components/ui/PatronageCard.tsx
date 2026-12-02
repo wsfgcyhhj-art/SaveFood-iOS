@@ -35,11 +35,9 @@ export function PatronageCard({ patronage, onChange }: PatronageCardProps) {
 
   return (
     <section className="card" data-testid="volunteer-patronage-card">
-      <span className="eyebrow">Шефство волонтёра · OLIO</span>
       <h3>Приоритетные уведомления {botHandle}</h3>
       <p className="caption muted">
-        Возьмите шефство над любимыми заведениями или районами ({config?.city ?? 'город'}) — бот
-        пришлёт их партии вам в первую очередь.
+        Уведомления о новых заявках из выбранных мест приходят первыми.
       </p>
 
       {patronage.businesses.length > 0 && (

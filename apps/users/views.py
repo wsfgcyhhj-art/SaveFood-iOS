@@ -66,16 +66,35 @@ class AuthViewSet(viewsets.GenericViewSet):
         s.is_valid(raise_exception=True)
         user = s.save()
 
-        otp_code = str(secrets.randbelow(900000) + 100000)
-        cache.set(f'otp:{user.email}', otp_code, timeout=900)
-        cache.delete(f'otp_attempts:{user.email}')
-        send_otp_email_task.delay(user.email, otp_code)
+        if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False):
+            otp_code = str(secrets.randbelow(900000) + 100000)
+            cache.set(f'otp:{user.email}', otp_code, timeout=900)
+            cache.delete(f'otp_attempts:{user.email}')
+            send_otp_email_task.delay(user.email, otp_code)
 
-        response_data = {'detail': 'Регистрация прошла успешно. Проверьте email для подтверждения.'}
-        if settings.DEBUG:
-            response_data['debug_code'] = otp_code
+            response_data = {
+                'detail': 'Регистрация прошла успешно. Проверьте email для подтверждения.',
+                'requires_email_verification': True,
+            }
+            if settings.DEBUG:
+                response_data['debug_code'] = otp_code
+            return Response(response_data, status=status.HTTP_201_CREATED)
 
-        return Response(response_data, status=status.HTTP_201_CREATED)
+        tokens = RefreshToken.for_user(user)
+        return Response(
+            {
+                'detail': 'Регистрация завершена.',
+                'requires_email_verification': False,
+                'access': str(tokens.access_token),
+                'refresh': str(tokens),
+                'user_id': user.id,
+                'role': user.role,
+                'full_name': user.full_name,
+                'points_balance': user.points_balance,
+                'organization_id': user.organization_id,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
     @extend_schema(
         responses={200: inline_serializer(name='AuthLoginResponse', fields={

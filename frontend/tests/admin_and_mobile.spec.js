@@ -18,58 +18,50 @@ for (const viewport of [
 
       try {
         await page.goto('/');
-        await expect(page.getByTestId('home-install-btn')).toBeVisible();
-        await expect(page.getByTestId('header-install-btn')).toBeVisible();
+        await expect(page.getByTestId('home-install-btn')).toHaveCount(0);
+        await expect(page.getByTestId('header-install-btn')).toHaveCount(0);
         // Wait for 350ms splash screen fade-out & removal
         await expect(page.locator('#app-splash')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-        // Open Install App modal
-        await page.getByTestId('home-install-btn').click();
-        const modal = page.getByTestId('install-modal');
-        await expect(modal).toBeVisible();
-        await expect(modal.getByRole('heading', { name: 'Скачать приложение SaveFood' })).toBeVisible();
-        await expect(modal.getByTestId('install-pwa-btn')).toBeVisible();
+        // Login and open Install App modal from Profile (only on mobile)
+        await page.goto('/?demo=1#auth');
+        await page.getByRole('button', { name: 'Отправитель', exact: true }).click();
+        await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
+        await page.goto('/#profile');
+        await expect(page.locator('[data-screen="profile"]')).toBeVisible();
+        if (viewport.width < 768) {
+          await page.getByTestId('profile-install-btn').click();
+          const modal = page.getByTestId('install-modal');
+          await expect(modal).toBeVisible();
+          await expect(modal.getByRole('heading', { name: 'Установить SaveFood' })).toBeVisible();
+          await expect(modal.getByTestId('install-pwa-btn')).toBeVisible();
 
-        // Ensure zero iOS / IPA / Safari / SideStore / AltStore mentions
-        const modalText = await modal.innerText();
-        expect(modalText).not.toMatch(/iOS|iPhone|iPad|Safari|SaveFood\.ipa|SideStore|AltStore|App Store/i);
-        expect(modalText).toContain('мобильном браузере');
+          // Ensure zero iOS / IPA / Safari / SideStore / AltStore mentions
+          const modalText = await modal.innerText();
+          expect(modalText).not.toMatch(/iOS|iPhone|iPad|Safari|SaveFood\.ipa|SideStore|AltStore|App Store/i);
 
-        // Verify Android APK button and HTTP 200 download; IPA must be 404
-        const apkBtn = modal.getByTestId('download-apk-btn');
-        await expect(apkBtn).toBeVisible();
-        await expect(apkBtn).toHaveAttribute('href', '/downloads/SaveFood.apk');
-        const apkResp = await page.request.head('/downloads/SaveFood.apk');
-        expect(apkResp.status()).toBe(200);
-        expect(Number(apkResp.headers()['content-length'] || 0)).toBeGreaterThan(100000);
-        const ipaResp = await page.request.head('/downloads/SaveFood.ipa');
-        expect(ipaResp.status()).toBe(404);
+          // Verify Android APK button and HTTP 200 download; IPA must be 404
+          const apkBtn = modal.getByTestId('download-apk-btn');
+          await expect(apkBtn).toBeVisible();
+          await expect(apkBtn).toHaveAttribute('href', '/downloads/SaveFood.apk');
+          const apkResp = await page.request.head('/downloads/SaveFood.apk');
+          expect(apkResp.status()).toBe(200);
+          expect(Number(apkResp.headers()['content-length'] || 0)).toBeGreaterThan(100000);
+          const ipaResp = await page.request.head('/downloads/SaveFood.ipa');
+          expect(ipaResp.status()).toBe(404);
 
-        // Verify QR canvas renders a decodable QR pointing to origin
-        const qrCanvas = modal.locator('#install-app-qr');
-        await expect(qrCanvas).toBeVisible();
-        await expect.poll(async () => {
-          return qrCanvas.evaluate(canvas => {
-            if (!canvas.width || !canvas.height) return 0;
-            const ctx = canvas.getContext('2d');
-            return ctx.getImageData(0, 0, canvas.width, canvas.height).data.some(v => v !== 0) ? 1 : 0;
-          });
-        }).toBe(1);
-        const pixels = await qrCanvas.evaluate(canvas => {
-          const img = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-          return { data: Array.from(img.data), width: img.width, height: img.height };
-        });
-        const decoded = jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
-        expect(decoded?.data).toContain('http');
+          // Tap PWA install button (should display helpful hint without console errors)
+          await modal.getByTestId('install-pwa-btn').click();
+          await expect(modal.getByTestId('pwa-install-hint')).toBeVisible();
 
-        // Tap PWA install button (should display helpful hint without console errors)
-        await modal.getByTestId('install-pwa-btn').click();
-        await expect(modal.getByTestId('pwa-install-hint')).toBeVisible();
-
-        // Close modal
-        await modal.getByRole('button', { name: 'Закрыть', exact: true }).first().click();
-        await expect(modal).toHaveCount(0);
+          // Close modal and verify dismissal persisted in localStorage
+          await modal.getByRole('button', { name: 'Закрыть', exact: true }).first().click();
+          await expect(modal).toHaveCount(0);
+          expect(await page.evaluate(() => localStorage.getItem('savefood.install_dismissed'))).toBe('1');
+        } else {
+          await expect(page.getByTestId('profile-install-btn')).toHaveCount(0);
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -110,7 +102,7 @@ for (const viewport of [
         const reqObj = await createdReq.json();
 
         // Login as Admin via demo button -> redirects to /#admin Command Center
-        await page.goto('/#auth');
+        await page.goto('/?demo=1#auth');
         await page.getByRole('button', { name: 'Администратор', exact: true }).click();
         await expect(page.locator('[data-screen="admin"]')).toBeVisible();
         expect(page.url()).toContain('#admin');
@@ -216,7 +208,7 @@ for (const viewport of [
       const createdIds = [];
       try {
         // 1. B2B 1-tap Quick Box (TGTG) + Winnow som savings + Instagram Stories 1080x1920
-        await page.goto('/#auth');
+        await page.goto('/?demo=1#auth');
         await page.getByRole('button', { name: 'B2B · Рестораны и Тойканы', exact: true }).click();
         await expect(page.getByTestId('b2b-quick-box')).toBeVisible();
         await expect(page.getByTestId('winnow-savings-card')).toBeVisible();
@@ -247,7 +239,7 @@ for (const viewport of [
         await expect(storyModal).toHaveCount(0);
 
         // 2. Volunteer: AI safety badges on #request/<id>, OLIO patronage, and Photo + GPS delivery proof
-        await page.goto('/#auth');
+        await page.goto('/?demo=1#auth');
         await page.getByRole('button', { name: 'Волонтёр', exact: true }).click();
         await expect(page.locator('[data-screen="map"]')).toBeVisible();
 

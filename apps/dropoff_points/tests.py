@@ -86,6 +86,23 @@ class SmartBoxTests(APITestCase):
             is_active=True,
         )
 
+    def test_station_detail_returns_metadata_or_404(self):
+        res = self.client.get('/api/v1/boxes/station_01/')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(
+            res.data,
+            {
+                'box_id': 'station_01',
+                'name': 'Умный эко-бокс SaveFood №1 — Бишкек',
+                'address': 'Бишкек, проспект Чуй, 155',
+                'is_active': True,
+                'is_full': False,
+                'fill_percent': 0,
+            },
+        )
+        not_found = self.client.get('/api/v1/boxes/missing_box/')
+        self.assertEqual(not_found.status_code, 404)
+
     def test_scan_edible_guest_sets_redis_ttl_and_creates_request(self):
         with patch(
             'apps.dropoff_points.smart_box.analyze_food_with_gemini',

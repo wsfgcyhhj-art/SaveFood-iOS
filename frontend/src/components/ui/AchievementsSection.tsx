@@ -53,7 +53,7 @@ export function AchievementsSection({ achievements, leaders }: AchievementsSecti
     <>
       <section className="card">
         <div className="row between wrap gap8">
-          <h3>Мои достижения (Бейджи)</h3>
+          <h3>Достижения</h3>
         </div>
         {badges.length > 0 ? (
           <div className="achievement-grid">
@@ -84,10 +84,7 @@ export function AchievementsSection({ achievements, leaders }: AchievementsSecti
       </section>
 
       <section className="card">
-        <h3>Топ спасателей еды ({config?.city ?? 'город'})</h3>
-        <p className="caption muted">
-          Личный вклад отправителей и волонтёров, кг съедобной еды после забора.
-        </p>
+        <h3>Рейтинг ({config?.city ?? 'город'})</h3>
         {leaders.length > 0 ? (
           <ol className="leaderboard">
             {leaders.map((leader, idx) => (

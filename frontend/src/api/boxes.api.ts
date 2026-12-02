@@ -1,21 +1,22 @@
-import type { DropoffPoint, PaginatedResponse, SmartBoxScanResult } from '../types';
+import type { SmartBoxScanResult, SmartBoxStation } from '../types';
 import { apiRequest, hasSession } from './client';
+import { NETWORK_TIMEOUTS } from './network';
 
 export const boxesApi = {
-  async getStation(boxId: string): Promise<DropoffPoint | null> {
-    const data = await apiRequest<DropoffPoint[] | PaginatedResponse<DropoffPoint>>(
-      `dropoff-points/?code=${encodeURIComponent(boxId)}`,
-      { auth: false },
-    );
-    const items = Array.isArray(data) ? data : data.results;
-    return items[0] ?? null;
+  getStation(boxId: string, signal?: AbortSignal): Promise<SmartBoxStation> {
+    return apiRequest<SmartBoxStation>(`boxes/${encodeURIComponent(boxId)}/`, {
+      auth: false,
+      signal,
+    });
   },
 
-  scan(boxId: string, body: FormData): Promise<SmartBoxScanResult> {
+  scan(boxId: string, body: FormData, signal?: AbortSignal): Promise<SmartBoxScanResult> {
     return apiRequest<SmartBoxScanResult>(`boxes/${encodeURIComponent(boxId)}/scan/`, {
       method: 'POST',
       body,
       auth: hasSession(),
+      timeoutMs: NETWORK_TIMEOUTS.AI_UPLOAD_MS,
+      signal,
     });
   },
 };
