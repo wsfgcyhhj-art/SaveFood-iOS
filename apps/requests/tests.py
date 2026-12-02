@@ -72,6 +72,29 @@ class RequestPermissionsTests(APITestCase):
         self.assertFalse(r.data['points_awarded'])
         self.assertEqual(self.client.patch(self.url, {'weight_kg': '-1'}).status_code, 400)
 
+    def test_contact_phone_is_not_exposed_in_public_feed(self):
+        FoodRequest.objects.filter(pk=self.food.pk).update(contact_phone='+996 555 123 456')
+
+        anonymous = self.client.get('/api/v1/requests/')
+        self.assertEqual(anonymous.status_code, 200)
+        items = anonymous.data['results'] if isinstance(anonymous.data, dict) else anonymous.data
+        self.assertTrue(items)
+        for item in items:
+            self.assertNotIn('contact_phone', item)
+
+        self.assertNotIn('contact_phone', self.client.get(self.url).data)
+
+        self.client.force_authenticate(self.other)
+        self.assertNotIn('contact_phone', self.client.get(self.url).data)
+
+        self.client.force_authenticate(self.volunteer)
+        self.assertNotIn('contact_phone', self.client.get(self.url).data)
+        self.assertEqual(self.client.patch(self.url + 'accept/').status_code, 200)
+        self.assertEqual(self.client.get(self.url).data['contact_phone'], '+996 555 123 456')
+
+        self.client.force_authenticate(self.donor)
+        self.assertEqual(self.client.get(self.url).data['contact_phone'], '+996 555 123 456')
+
     def test_only_verified_active_volunteer_can_accept(self):
         for user in [self.donor, self.other]:
             self.client.force_authenticate(user)

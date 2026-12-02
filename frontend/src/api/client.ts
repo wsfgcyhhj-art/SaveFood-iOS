@@ -14,8 +14,47 @@ export class ApiError extends Error {
   }
 }
 
-let accessToken: string | null = sessionStorage.getItem(ACCESS_KEY);
-let refreshToken: string | null = sessionStorage.getItem(REFRESH_KEY);
+// Токены живут в localStorage: ссылки из Telegram открываются в Chrome Custom Tab,
+// а у sessionStorage своё хранилище на каждую вкладку — из-за этого диплинк разлогинивал.
+const tokenStorage: Storage = (() => {
+  try {
+    const probe = '__savefood_storage_probe__';
+    localStorage.setItem(probe, '1');
+    localStorage.removeItem(probe);
+    return localStorage;
+  } catch {
+    return sessionStorage;
+  }
+})();
+
+function readStoredToken(key: string): string | null {
+  const stored = tokenStorage.getItem(key);
+  if (stored) return stored;
+  const legacy = sessionStorage.getItem(key);
+  if (legacy) {
+    try {
+      tokenStorage.setItem(key, legacy);
+    } catch {
+      return legacy;
+    }
+    sessionStorage.removeItem(key);
+    return legacy;
+  }
+  return null;
+}
+
+function writeStoredToken(key: string, value: string | null): void {
+  try {
+    if (value) tokenStorage.setItem(key, value);
+    else tokenStorage.removeItem(key);
+  } catch {
+    // Приватный режим без localStorage — остаёмся на токене в памяти.
+  }
+  sessionStorage.removeItem(key);
+}
+
+let accessToken: string | null = readStoredToken(ACCESS_KEY);
+let refreshToken: string | null = readStoredToken(REFRESH_KEY);
 let renewingPromise: Promise<void> | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
@@ -26,23 +65,21 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 export function setTokens(tokens?: Partial<AuthTokens> | null): void {
   accessToken = tokens?.access ?? null;
   refreshToken = tokens?.refresh ?? null;
-  if (accessToken) sessionStorage.setItem(ACCESS_KEY, accessToken);
-  else sessionStorage.removeItem(ACCESS_KEY);
-  if (refreshToken) sessionStorage.setItem(REFRESH_KEY, refreshToken);
-  else sessionStorage.removeItem(REFRESH_KEY);
+  writeStoredToken(ACCESS_KEY, accessToken);
+  writeStoredToken(REFRESH_KEY, refreshToken);
 }
 
 export function hasSession(): boolean {
-  return Boolean(sessionStorage.getItem(ACCESS_KEY));
+  return Boolean(readStoredToken(ACCESS_KEY));
 }
 
 export function getAccessToken(): string | null {
-  accessToken = sessionStorage.getItem(ACCESS_KEY);
+  accessToken = readStoredToken(ACCESS_KEY);
   return accessToken;
 }
 
 function getRefreshToken(): string | null {
-  refreshToken = sessionStorage.getItem(REFRESH_KEY);
+  refreshToken = readStoredToken(REFRESH_KEY);
   return refreshToken;
 }
 
