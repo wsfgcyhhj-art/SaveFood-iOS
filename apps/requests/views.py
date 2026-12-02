@@ -134,9 +134,9 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
             food_request = FoodRequest.objects.select_for_update().get(pk=self.get_object().pk)
             if food_request.donor_id == request.user.pk:
                 raise PermissionDenied('Нельзя принимать собственную заявку.')
-            if food_request.status != FoodRequestStatus.CREATED:
+            if food_request.status not in (FoodRequestStatus.CREATED, FoodRequestStatus.READY_FOR_PICKUP):
                 raise serializers.ValidationError({
-                    'detail': f'Заявку можно принять только в статусе CREATED (текущий статус: {food_request.status}).'
+                    'detail': f'Заявку можно принять только в статусе CREATED или READY_FOR_PICKUP (текущий статус: {food_request.status}).'
                 })
             food_request.volunteer = request.user
             food_request.status = FoodRequestStatus.ACCEPTED

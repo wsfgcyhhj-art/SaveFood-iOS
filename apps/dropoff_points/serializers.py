@@ -13,9 +13,9 @@ class DropoffPointSerializer(serializers.ModelSerializer):
     class Meta:
         model = DropoffPoint
         fields = [
-            'id', 'name', 'type', 'facility_kind', 'address',
+            'id', 'code', 'name', 'type', 'facility_kind', 'address',
             'latitude', 'longitude', 'lat', 'lng', 'daily_limit_kg',
-            'contact_phone', 'working_hours', 'is_active', 'is_farmer_point',
-            'created_at', 'updated_at',
+            'contact_phone', 'working_hours', 'is_active', 'is_full', 'fill_percent',
+            'is_farmer_point', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'lat', 'lng', 'is_farmer_point', 'created_at', 'updated_at']

@@ -551,7 +551,7 @@ export function VolunteerMapPage() {
 
   const visibleRequests = requests.filter(
     r =>
-      r.status === REQUEST_STATUS.CREATED &&
+      (r.status === REQUEST_STATUS.CREATED || r.status === REQUEST_STATUS.READY_FOR_PICKUP) &&
       filter !== MAP_FILTER.POINTS &&
       (filter === MAP_FILTER.ALL || r.final_category === filter) &&
       (!appliedQuery || `${r.title} ${r.address}`.toLowerCase().includes(appliedQuery.toLowerCase())),
@@ -603,7 +603,13 @@ export function VolunteerMapPage() {
         lat: Number(p.latitude),
         lng: Number(p.longitude),
         kind: 'POINT' as const,
-        popup: <span>{`${p.name}: ${p.address}`}</span>,
+        popup: (
+          <span>
+            {`${p.name}: ${p.address}`}
+            {p.type === 'smart_box' &&
+              ` (${p.is_full ? 'Заполнен' : 'Свободен'}, ${p.fill_percent ?? 0}%)`}
+          </span>
+        ),
       })),
   ];
 
@@ -699,8 +705,19 @@ export function VolunteerMapPage() {
               points.length > 0 ? (
                 points.map(p => (
                   <div key={p.id} className="card">
-                    <h3>{p.name}</h3>
-                    <CategoryBadge category={p.type} />
+                    <div className="row between wrap gap8">
+                      <h3>{p.name}</h3>
+                      {p.type === 'smart_box' && (
+                        <span className={`badge ${p.is_full ? 'red' : ''}`}>
+                          {p.is_full ? `Заполнен (${p.fill_percent ?? 0}%)` : `Свободен (${p.fill_percent ?? 0}%)`}
+                        </span>
+                      )}
+                    </div>
+                    {p.type === 'smart_box' ? (
+                      <span className="badge blue">Умный эко-бокс</span>
+                    ) : (
+                      <CategoryBadge category={p.type} />
+                    )}
                     <p>{p.address}</p>
                   </div>
                 ))

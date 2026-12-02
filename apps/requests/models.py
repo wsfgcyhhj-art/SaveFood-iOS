@@ -16,6 +16,7 @@ REQUEST_CATEGORY_CHOICES = [
 
 class FoodRequestStatus(models.TextChoices):
     CREATED = 'CREATED', 'Создана'
+    READY_FOR_PICKUP = 'READY_FOR_PICKUP', 'Готова к забору'
     ACCEPTED = 'ACCEPTED', 'Принята волонтёром'
     PICKED_UP = 'PICKED_UP', 'Забрана'
     DELIVERED = 'DELIVERED', 'Доставлена'

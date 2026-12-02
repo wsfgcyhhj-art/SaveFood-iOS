@@ -12,7 +12,7 @@ from drf_spectacular.views import (
 from apps.users.urls import auth_urlpatterns, users_urlpatterns, admin_users_urlpatterns
 from apps.organizations.urls import admin_organizations_urlpatterns, manager_urlpatterns
 from apps.requests.urls import urlpatterns as requests_urlpatterns, ai_urlpatterns
-from apps.dropoff_points.urls import urlpatterns as dropoff_points_urlpatterns
+from apps.dropoff_points.urls import urlpatterns as dropoff_points_urlpatterns, boxes_urlpatterns
 from apps.rewards.urls import urlpatterns as rewards_urlpatterns
 from apps.analytics.urls import urlpatterns as stats_urlpatterns
 from apps.analytics.admin_console import admin_console_urlpatterns
@@ -48,6 +48,7 @@ urlpatterns = [
     path('api/v1/ai/', include(ai_urlpatterns)),
     path('api/v1/requests/', include(requests_urlpatterns)),
     path('api/v1/dropoff-points/', include(dropoff_points_urlpatterns)),
+    path('api/v1/boxes/', include(boxes_urlpatterns)),
     path('api/v1/rewards/', include(rewards_urlpatterns)),
     path('api/v1/stats/', include(stats_urlpatterns)),
 ]

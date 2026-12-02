@@ -9,8 +9,9 @@ import type {
 
 export interface DropoffPoint {
   id: number;
+  code?: string | null;
   name: string;
-  type: SuitabilityCategory;
+  type: SuitabilityCategory | 'smart_box';
   facility_kind: FacilityKind;
   address: string;
   latitude: string;
@@ -21,9 +22,22 @@ export interface DropoffPoint {
   contact_phone: string;
   working_hours: string;
   is_active: boolean;
+  is_full?: boolean;
+  fill_percent?: number;
   is_farmer_point: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface SmartBoxScanResult {
+  box_id: string;
+  is_edible: boolean;
+  ai_category: 'edible' | 'recycle' | 'not_food';
+  box_number: number | null;
+  box_label: string | null;
+  command: string | null;
+  points_earned: number;
+  ai_comment: string;
 }
 
 export interface DropoffPointWithDistance extends DropoffPoint {

@@ -149,6 +149,7 @@ export function AdminDropoffTab({
                 <option value={FACILITY_KIND.SHELTER}>Приют / столовая (Съедобно)</option>
                 <option value={FACILITY_KIND.FARM}>Эко-ферма (Переработка)</option>
                 <option value={FACILITY_KIND.COMPOST}>Компост / биогаз (Переработка)</option>
+                <option value={FACILITY_KIND.SMART_BOX}>Умный эко-бокс (Physical AI)</option>
               </select>
             </label>
             <label className="field">

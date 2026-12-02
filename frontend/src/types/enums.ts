@@ -10,6 +10,7 @@ export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE];
 
 export const REQUEST_STATUS = {
   CREATED: 'CREATED',
+  READY_FOR_PICKUP: 'READY_FOR_PICKUP',
   ACCEPTED: 'ACCEPTED',
   PICKED_UP: 'PICKED_UP',
   DELIVERED: 'DELIVERED',
@@ -36,6 +37,7 @@ export const FACILITY_KIND = {
   SHELTER: 'shelter',
   FARM: 'farm',
   COMPOST: 'compost',
+  SMART_BOX: 'smart_box',
 } as const;
 export type FacilityKind = (typeof FACILITY_KIND)[keyof typeof FACILITY_KIND];
 

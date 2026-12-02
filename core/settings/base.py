@@ -189,6 +189,7 @@ CORS_ALLOW_HEADERS = list(dict.fromkeys([
     'authorization',
     'content-type',
     'x-pos-api-key',
+    'x-station-key',
 ]))
 
 LANGUAGE_CODE = 'ru'
@@ -218,6 +219,9 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
+
+REDIS_URL = config('REDIS_URL', default=config('REDIS_CACHE_URL', default='redis://redis:6379/1'))
+SMART_BOX_STATION_KEY = config('SMART_BOX_STATION_KEY', default='')
 
 CACHES = {
     "default": {
