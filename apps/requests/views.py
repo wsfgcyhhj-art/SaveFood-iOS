@@ -245,6 +245,11 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
                 'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
                 'updated_at',
             ])
+            # Идемпотентное начисление бонусных баллов волонтёру за выполненную доставку.
+            if food_request.points_reward > 0:
+                request.user.__class__.objects.filter(pk=request.user.pk).update(
+                    points_balance=F('points_balance') + food_request.points_reward,
+                )
 
         food_request.refresh_from_db()
         return Response(self.get_serializer(food_request).data)

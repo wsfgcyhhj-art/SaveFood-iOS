@@ -263,3 +263,49 @@ test('DonorCreatePage keeps photo on network failure and succeeds on Retry', asy
   await expect(page.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
   expect(analyzeAttempt).toBe(2);
 });
+
+test('QrScannerModal opens from header, navigates to /#box/station_01 on manual code, and exposes station QR download', async ({ page }) => {
+  await page.route('**/api/v1/config/', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildConfigPayload()) }),
+  );
+  await page.route('**/api/v1/requests/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }),
+  );
+  await page.route('**/api/v1/stats/summary/**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        total_requests: 0, created_requests: 0, accepted_requests: 0, picked_up_requests: 0,
+        delivered_requests: 0, saved_edible_weight_kg: 0, recycled_weight_kg: 0,
+        total_processed_weight_kg: 0, active_volunteers_count: 0, organizations_count: 0, dropoff_points_count: 0,
+      }),
+    }),
+  );
+  await page.route('**/api/v1/boxes/station_01/', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box_id: 'station_01',
+        name: 'Умный эко-бокс SaveFood №1 — Бишкек',
+        address: 'Бишкек, проспект Чуй, 155',
+        is_active: true,
+        is_full: false,
+        fill_percent: 0,
+      }),
+    }),
+  );
+
+  await page.goto('/#home');
+  await page.getByTestId('header-qr-scan-btn').click();
+  await expect(page.getByTestId('qr-scanner-modal')).toBeVisible();
+  await page.getByTestId('qr-manual-input').fill('station_01');
+  await page.getByTestId('qr-manual-submit').click();
+
+  await expect(page).toHaveURL(/#box\/station_01/);
+  await expect(page.getByTestId('smart-box-station-card')).toContainText('Умный эко-бокс SaveFood №1 — Бишкек');
+  await expect(page.getByTestId('download-station-qr')).toHaveAttribute('href', '/downloads/station_01-qr.png');
+  const dlRes = await page.request.get('/downloads/station_01-qr.png');
+  expect(dlRes.status()).toBe(200);
+});

@@ -8,6 +8,7 @@ import { Icon } from '../components/ui/Icon';
 import { RetryBanner } from '../components/ui/RetryBanner';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
+import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
 import { isDemoModeRequested, useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
@@ -16,7 +17,8 @@ import { celebrate, haptic } from '../utils/format';
 import { compressPhoto, formatFileSize, validateImageFile } from '../utils/media';
 
 export function SmartBoxScanPage() {
-  const { id, go } = useRouter();
+  const { id, go, setReturnHash } = useRouter();
+  const { user } = useAuth();
   const { config } = useConfig();
   const { showError, showMessage } = useToast();
 
@@ -250,7 +252,34 @@ export function SmartBoxScanPage() {
             <span className="eyebrow">PHYSICAL AI · СТАНЦИЯ ПРИЁМА</span>
             <h2>{station.name}</h2>
             <p className="caption muted">{station.address}</p>
+            <a
+              className="inline-link"
+              href={`/downloads/${encodeURIComponent(station.box_id)}-qr.png`}
+              download={`${station.box_id}-qr.png`}
+              data-testid="download-station-qr"
+            >
+              <Icon name="download" size="small" />
+              <span>Скачать QR станции</span>
+            </a>
           </section>
+
+          {!user && (
+            <section className="card smart-box-auth-hint" data-testid="smart-box-auth-hint">
+              <div className="row between wrap gap8">
+                <span className="caption">Войдите, чтобы получить баллы за сдачу</span>
+                <Button
+                  variant="compact"
+                  icon="user"
+                  onClick={() => {
+                    setReturnHash(`box/${station.box_id}`);
+                    go('auth');
+                  }}
+                >
+                  Войти
+                </Button>
+              </div>
+            </section>
+          )}
 
           {stationInactive && (
             <div className="verdict-alert verdict-alert--danger" role="alert" data-testid="smart-box-inactive-warning">

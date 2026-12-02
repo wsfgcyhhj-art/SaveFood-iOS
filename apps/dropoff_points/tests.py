@@ -309,3 +309,32 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(st.name, 'Умный эко-бокс SaveFood №1 — Бишкек')
         self.assertFalse(st.is_full)
         self.assertEqual(st.fill_percent, 0)
+
+    def test_volunteer_receives_points_idempotently_on_deliver(self):
+        volunteer = User.objects.create_user(
+            email='vol_box@example.test',
+            full_name='Волонтёр Бокса',
+            role='volunteer',
+            is_verified=True,
+            points_balance=0,
+        )
+        req = FoodRequest.objects.create(
+            donor=self.donor,
+            dropoff_point=self.station,
+            description='Еда из бокса',
+            latitude=self.station.latitude,
+            longitude=self.station.longitude,
+            address=self.station.address,
+            points_reward=75,
+            status=FoodRequestStatus.READY_FOR_PICKUP,
+        )
+        self.client.force_authenticate(volunteer)
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{req.pk}/accept/').status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{req.pk}/pickup/').status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{req.pk}/deliver/', {}).status_code, 200)
+        volunteer.refresh_from_db()
+        self.assertEqual(volunteer.points_balance, 60)
+        # Повторный вызов deliver не должен повторно начислять баллы.
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{req.pk}/deliver/', {}).status_code, 400)
+        volunteer.refresh_from_db()
+        self.assertEqual(volunteer.points_balance, 60)
