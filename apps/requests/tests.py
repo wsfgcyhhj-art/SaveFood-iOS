@@ -218,14 +218,48 @@ class RequestPermissionsTests(APITestCase):
 
     @override_settings(DEMO_ENABLED=True)
     def test_seed_idempotence_demo_roles_and_disabled_gate(self):
+        legacy_point = DropoffPoint.objects.create(
+            name='Демо-столовая · Чуй', type='EDIBLE', latitude=42.87, longitude=74.59,
+            address='Бишкек, район проспекта Чуй', working_hours='Демо, по договорённости',
+        )
         call_command('seed_demo', stdout=io.StringIO())
+        legacy_point.refresh_from_db()
+        self.assertEqual(legacy_point.code, 'demo-west-kitchen')
+        self.assertEqual(legacy_point.address, 'Бишкек, проспект Чуй, 251')
+        self.assertEqual(legacy_point.working_hours, 'Пн–Сб 09:00–19:00')
+        legacy_point.name = 'Старое название'
+        legacy_point.save(update_fields=['name'])
+        station = DropoffPoint.objects.get(code='station_01')
+        DropoffPoint.objects.filter(pk=station.pk).update(address='Адрес установленного бокса', is_full=True, fill_percent=95)
         counts = (User.objects.count(), FoodRequest.objects.count(), DropoffPoint.objects.count(), Reward.objects.count())
         donor = User.objects.get(email='donor@demo.savefood.test')
         self.assertEqual(donor.points_balance, 500)
         donor.points_balance = 123; donor.save()
+        plov = FoodRequest.objects.get(donor=donor, title='Демо: свежий плов')
+        plov_photo = plov.photo.name
+        FoodRequest.objects.filter(pk=plov.pk).update(
+            address='Бишкек, демонстрационный адрес', photo='', status='DELIVERED',
+            points_awarded=True, points_reward=91,
+        )
+        FoodRequest.objects.filter(pk=self.food.pk).update(address='Пользовательский адрес')
         call_command('seed_demo', stdout=io.StringIO())
         self.assertEqual(counts, (User.objects.count(), FoodRequest.objects.count(), DropoffPoint.objects.count(), Reward.objects.count()))
         donor.refresh_from_db(); self.assertEqual(donor.points_balance, 123)
+        legacy_point.refresh_from_db()
+        self.assertEqual(legacy_point.name, 'Социальная кухня «Запад»')
+        station.refresh_from_db()
+        self.assertEqual((station.address, station.is_full, station.fill_percent), ('Адрес установленного бокса', False, 0))
+        plov.refresh_from_db()
+        self.assertEqual((plov.status, plov.points_awarded, plov.points_reward), ('DELIVERED', True, 91))
+        self.assertEqual(plov.address, 'Бишкек, проспект Чуй, 251')
+        self.assertEqual(plov.photo.name, plov_photo)
+        self.food.refresh_from_db()
+        self.assertEqual(self.food.address, 'Пользовательский адрес')
+        demo_requests = FoodRequest.objects.filter(donor__email__in=[donor.email, 'b2b@demo.savefood.test'])
+        self.assertEqual(demo_requests.count(), 5)
+        self.assertEqual(len({food.photo.name for food in demo_requests}), 4)
+        for food in demo_requests:
+            self.assertTrue(food.photo and food.photo.storage.exists(food.photo.name))
         for role in ['donor', 'volunteer', 'manager', 'admin', 'business', 'farmer']:
             r = self.client.post('/api/v1/auth/demo/', {'role': role})
             self.assertEqual(r.status_code, 200, r.data)
@@ -519,6 +553,112 @@ class RequestPermissionsTests(APITestCase):
                 self.assertEqual(created.data['storage_requirement'], 'ROOM_TEMP')
                 self.assertEqual(created.data['safe_window_hours'], 24)
                 self.assertEqual(created.data['estimated_portions'], 10)
+
+    def test_fallback_blocks_not_food_on_analyze_and_create(self):
+        self.client.force_authenticate(self.donor)
+        for description in ('Старый сломанный айфон', 'Кроссовки и кирпич'):
+            with self.subTest(description=description):
+                analysis = self.client.post('/api/v1/ai/analyze-food/', {'description': description})
+                self.assertEqual(analysis.status_code, 200)
+                self.assertFalse(analysis.data['is_food'])
+                self.assertEqual(analysis.data['ai_category'], 'NOT_FOOD')
+                self.assertEqual(analysis.data['points_reward'], 0)
+
+        count_before = FoodRequest.objects.count()
+        create_resp = self.client.post('/api/v1/requests/', {
+            'title': 'Кроссовки',
+            'description': 'Старые кроссовки и кирпич',
+            'weight_kg': '1.50',
+            'latitude': '42.874600',
+            'longitude': '74.569800',
+            'address': 'Бишкек, Чуй 120',
+            'contact_phone': '+996 555 123 456',
+        })
+        self.assertEqual(create_resp.status_code, 400)
+        self.assertEqual(FoodRequest.objects.count(), count_before)
+
+    def test_fallback_accepts_short_food_names_and_packaging(self):
+        self.client.force_authenticate(self.donor)
+        for description in (
+            'Домашняя еда из столовой', 'Два пакета продуктов к ужину',
+            'Бутылка подсолнечного масла и сок', 'Fresh carrot and carbonara', 'Щи', 'Суп',
+        ):
+            with self.subTest(description=description):
+                analysis = self.client.post('/api/v1/ai/analyze-food/', {'description': description})
+                self.assertEqual(analysis.status_code, 200)
+                self.assertTrue(analysis.data['is_food'])
+                self.assertEqual(analysis.data['ai_category'], 'EDIBLE')
+
+    def test_fallback_accepts_photo_without_description(self):
+        self.client.force_authenticate(self.donor)
+        url = '/api/v1/ai/analyze-food/'
+        image = io.BytesIO()
+        Image.new('RGB', (10, 10)).save(image, 'PNG')
+        photo = SimpleUploadedFile('soup.png', image.getvalue(), 'image/png')
+        for description in ({}, {'description': ''}, {'description': 'Щи'}):
+            photo.seek(0)
+            with self.subTest(description=description):
+                analysis = self.client.post(url, {'photo': photo, **description}, format='multipart')
+                self.assertEqual(analysis.status_code, 200)
+                self.assertTrue(analysis.data['is_food'])
+        self.assertEqual(self.client.post(url, {'description': ''}).status_code, 400)
+
+    def test_weight_cap_and_points_reward_limit(self):
+        from .ai_service import MAX_POINTS_REWARD
+        self.client.force_authenticate(self.donor)
+        too_heavy = self.client.post('/api/v1/requests/', {
+            'title': 'Плов',
+            'description': 'Свежий плов',
+            'weight_kg': '150.00',
+            'latitude': '42.874600',
+            'longitude': '74.569800',
+            'address': 'Бишкек, Чуй 120',
+            'contact_phone': '+996 555 123 456',
+        })
+        self.assertEqual(too_heavy.status_code, 400)
+        self.assertIn('weight_kg', too_heavy.data)
+        url = '/api/v1/ai/analyze-food/'
+        rejected = self.client.post(url, {'description': 'Свежий плов', 'weight_kg': '100.01'})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn('weight_kg', rejected.data)
+        analysis = self.client.post(url, {'description': 'Свежий плов', 'weight_kg': '100.00'})
+        self.assertEqual(analysis.status_code, 200)
+        self.assertEqual(analysis.data['points_reward'], MAX_POINTS_REWARD)
+
+    def test_volunteer_cannot_accept_or_pickup_own_request(self):
+        self.client.force_authenticate(self.volunteer)
+        own = FoodRequest.objects.create(
+            donor=self.volunteer, description='Свежий плов', weight_kg=2,
+            latitude=42.87, longitude=74.59, address='Бишкек',
+        )
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{own.pk}/accept/').status_code, 403)
+        own.volunteer = self.volunteer
+        own.status = 'ACCEPTED'
+        own.save()
+        self.assertEqual(self.client.patch(f'/api/v1/requests/{own.pk}/pickup/').status_code, 403)
+
+    def test_revoked_volunteer_refresh_token_blacklisted_and_inactive_org_denied(self):
+        org = Organization.objects.create(name='Active Org', contact_phone='+996555000111', is_active=True)
+        manager = User.objects.create_user(email='mgr2@example.test', full_name='Mgr2', role='manager', organization=org)
+        self.volunteer.organization = org
+        self.volunteer.save()
+
+        org.is_active = False
+        org.save(update_fields=['is_active'])
+        self.client.force_authenticate(self.volunteer)
+        self.assertEqual(self.client.patch(self.url + 'accept/').status_code, 403)
+
+        org.is_active = True
+        org.save(update_fields=['is_active'])
+        refresh = RefreshToken.for_user(self.volunteer)
+
+        self.client.force_authenticate(manager)
+        self.assertEqual(self.client.patch(f'/api/v1/manager/volunteers/{self.volunteer.pk}/revoke/').status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/v1/manager/volunteers/{self.volunteer.pk}/activate/').status_code, 200)
+
+        self.client.force_authenticate(None)
+        refresh_resp = self.client.post('/api/v1/auth/token/refresh/', {'refresh': str(refresh)})
+        self.assertEqual(refresh_resp.status_code, 401)
 
 
 class ConcurrentRewardsTests(TransactionTestCase):

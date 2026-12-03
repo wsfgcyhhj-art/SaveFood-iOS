@@ -6,10 +6,11 @@ from rest_framework import serializers
 from apps.users.serializers import UserShortInfoSerializer
 from apps.dropoff_points.serializers import DropoffPointSerializer
 from .models import FoodRequest, FoodRequestPhoto, SuitabilityCategory, StorageRequirement
-from .ai_service import analyze_food_with_gemini, calculate_points_reward, estimate_portions
+from .ai_service import MAX_WEIGHT_KG, analyze_food_with_gemini, calculate_points_reward, estimate_portions
 
 AI_CATEGORY_CHOICES = [*SuitabilityCategory.choices, ('NOT_FOOD', 'Не является едой')]
 PHONE_ALLOWED_RE = re.compile(r'^[+\d\s\-()]+$')
+MAX_REQUEST_WEIGHT = Decimal(str(MAX_WEIGHT_KG))
 
 
 class RequestUserInfoSerializer(UserShortInfoSerializer):
@@ -31,8 +32,16 @@ class FoodRequestPhotoSerializer(serializers.ModelSerializer):
 
 class FoodAnalyzeInputSerializer(serializers.Serializer):
     photo = serializers.ImageField(required=False, allow_null=True)
-    description = serializers.CharField(required=True)
-    weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, required=False, default=1.00, min_value=Decimal('0.01'))
+    description = serializers.CharField(required=False, allow_blank=True, default='')
+    weight_kg = serializers.DecimalField(
+        max_digits=7, decimal_places=2, required=False, default=1.00,
+        min_value=Decimal('0.01'), max_value=MAX_REQUEST_WEIGHT,
+    )
+
+    def validate(self, attrs):
+        if not attrs['description'] and not attrs.get('photo'):
+            raise serializers.ValidationError({'description': 'Введите описание или добавьте фото.'})
+        return attrs
 
 
 class FoodAnalyzeOutputSerializer(serializers.Serializer):
@@ -50,7 +59,9 @@ class FoodAnalyzeOutputSerializer(serializers.Serializer):
 
 
 class FoodRequestSerializer(serializers.ModelSerializer):
-    weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal('0.01'))
+    weight_kg = serializers.DecimalField(
+        max_digits=7, decimal_places=2, min_value=Decimal('0.01'), max_value=MAX_REQUEST_WEIGHT,
+    )
     latitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90)
     longitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180)
     contact_phone = serializers.CharField(max_length=30, required=True, allow_blank=False)

@@ -1,9 +1,11 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Q
 from rest_framework import viewsets, status, serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from apps.users.permissions import IsAdmin, IsManagerOrAdmin
 from .models import Organization
@@ -102,11 +104,16 @@ class ManagerVolunteerViewSet(viewsets.ModelViewSet):
 
     @extend_schema(request=None, responses={200: VolunteerListSerializer})
     @action(detail=True, methods=['patch'], url_path='revoke')
+    @transaction.atomic
     def revoke(self, request, pk=None):
         volunteer = self.get_object()
         volunteer.is_active = False
         volunteer.is_verified = False
         volunteer.save(update_fields=['is_active', 'is_verified'])
+        BlacklistedToken.objects.bulk_create(
+            [BlacklistedToken(token=token) for token in OutstandingToken.objects.filter(user=volunteer)],
+            ignore_conflicts=True,
+        )
         return Response(VolunteerListSerializer(volunteer).data)
 
     @extend_schema(request=None, responses={200: VolunteerListSerializer})
