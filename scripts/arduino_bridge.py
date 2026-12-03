@@ -126,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
 def open_serial_connection(port: str, baud: int):
     if serial is None:
         return None
-    ser = serial.Serial(port, baud, timeout=0.05)
+    ser = serial.Serial(port, baud, timeout=0.05, write_timeout=0.5)
     time.sleep(1.5)  # Allow Arduino auto-reset on Serial open to settle.
     log(f'[SERIAL] Подключено к {port} ({baud} baud)')
     return ser
@@ -143,7 +143,7 @@ def send_telemetry(
         if resp.ok:
             data = resp.json()
             log(
-                f"[TELEMETRY -> API] event={payload.get('event')} "
+                f"[TELEMETRY -> API] HTTP {resp.status_code} event={payload.get('event')} "
                 f"fill={data.get('fill_percent')}% is_full={data.get('is_full')} "
                 f"req_status={data.get('request_status')}"
             )
@@ -199,33 +199,30 @@ def run_bridge(args: argparse.Namespace) -> int:
                     except Exception as exc:
                         log(f'[WARN] Повторное подключение к {args.port} не удалось: {exc}')
 
-            try:
-                resp = session.get(args.url, headers=headers, timeout=4)
-                if resp.ok:
-                    data = resp.json()
-                    cmd = data.get('command')
-                    if cmd in SUPPORTED_COMMANDS:
-                        label = SUPPORTED_COMMANDS[cmd]
-                        if args.dry_run:
-                            log(f'[DRY-RUN -> ARDUINO] Команда "{cmd}" ({label})')
-                        elif ser is not None:
-                            try:
-                                ser.write(cmd.encode('utf-8'))
-                                ser.flush()
-                                log(f'[SERIAL -> ARDUINO] Отправлен байт "{cmd}" ({label})')
-                            except Exception as exc:
-                                log(f'[WARN] Потеряна связь с Serial при записи ({exc}). Переподключение...')
+            if args.dry_run or ser is not None:
+                try:
+                    resp = session.get(args.url, headers=headers, timeout=4)
+                    if resp.ok:
+                        cmd = resp.json().get('command')
+                        if cmd in SUPPORTED_COMMANDS:
+                            label = SUPPORTED_COMMANDS[cmd]
+                            if args.dry_run:
+                                log(f'[DRY-RUN -> ARDUINO] Команда "{cmd}" ({label})')
+                            else:
                                 try:
-                                    ser.close()
-                                except Exception:
-                                    pass
-                                ser = None
-                        else:
-                            log(f'[WARN] Команда "{cmd}" ({label}) получена, но Arduino не подключён.')
-                else:
-                    log(f'[WARN] Poll HTTP {resp.status_code}: {resp.text[:160]}')
-            except requests.RequestException as exc:
-                log(f'[WARN] Ошибка опроса сервера: {exc}')
+                                    ser.write(cmd.encode('ascii'))
+                                    log(f'[SERIAL -> ARDUINO] Отправлен байт "{cmd}" ({label})')
+                                except serial.SerialException as exc:
+                                    log(f'[WARN] Потеряна связь с Serial при записи ({exc}). Переподключение...')
+                                    try:
+                                        ser.close()
+                                    except serial.SerialException:
+                                        pass
+                                    ser = None
+                    else:
+                        log(f'[WARN] Poll HTTP {resp.status_code}: {resp.text[:160]}')
+                except requests.RequestException as exc:
+                    log(f'[WARN] Ошибка опроса сервера: {exc}')
 
             if ser is not None:
                 try:

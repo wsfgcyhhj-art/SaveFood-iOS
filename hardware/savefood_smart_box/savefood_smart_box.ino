@@ -10,12 +10,20 @@ const byte ECHO_PIN = 5;      // Ультразвуковой датчик HC-SR
 const int OPEN_ANGLE = 100;   // Угол открытия крышки
 const int CLOSE_ANGLE = 0;    // Угол закрытия крышки
 const unsigned long DONOR_WAIT_MS = 12000UL;
+const unsigned long SERVO_SETTLE_MS = 500UL;
+const unsigned long SENSOR_INTERVAL_MS = 80UL;
+const unsigned long DEPOSIT_CLOSE_DELAY_MS = 1500UL;
 
 Servo servo1;
 Servo servo2;
 
 bool box1Open = false;
 bool box2Open = false;
+byte donorBox = 0;
+bool depositDetected = false;
+unsigned long donorOpenedAt = 0;
+unsigned long lastSensorReadAt = 0;
+unsigned long depositDetectedAt = 0;
 
 void setup() {
   Serial.begin(9600);
@@ -104,56 +112,62 @@ bool handleVolunteerCommand(char cmd) {
   }
 }
 
-void openAndAutoClose(byte boxNumber) {
+void startDonorDeposit(byte boxNumber) {
   setBoxState(boxNumber, true);
-  delay(500);
+  donorBox = boxNumber;
+  depositDetected = false;
+  donorOpenedAt = millis();
+  lastSensorReadAt = donorOpenedAt;
+}
 
-  unsigned long startTime = millis();
-  while (millis() - startTime < DONOR_WAIT_MS) {
-    // Команда волонтёра мгновенно прерывает цикл ожидания донора.
-    while (Serial.available() > 0) {
-      char nextCmd = Serial.read();
-      if (nextCmd == '\r' || nextCmd == '\n' || nextCmd == ' ' || nextCmd == '\t') {
-        continue;
-      }
-      if (handleVolunteerCommand(nextCmd)) {
-        return;
-      }
-    }
-
-    long dist = getDistanceCm();
-    if (dist > 0 && dist < 7) {
-      delay(1500);
-      break;
-    }
-    delay(80);
+void updateDonorDeposit() {
+  if (donorBox == 0) {
+    return;
   }
 
-  setBoxState(boxNumber, false);
-  delay(400);
+  unsigned long now = millis();
+  unsigned long elapsed = now - donorOpenedAt;
+  if (depositDetected) {
+    if (now - depositDetectedAt >= DEPOSIT_CLOSE_DELAY_MS) {
+      setBoxState(donorBox, false);
+      donorBox = 0;
+    }
+    return;
+  }
+  if (elapsed >= SERVO_SETTLE_MS + DONOR_WAIT_MS) {
+    setBoxState(donorBox, false);
+    donorBox = 0;
+    return;
+  }
+  if (elapsed < SERVO_SETTLE_MS || now - lastSensorReadAt < SENSOR_INTERVAL_MS) {
+    return;
+  }
 
-  Serial.print("DEPOSITED:");
-  Serial.print(boxNumber);
-  Serial.println(":85");
+  lastSensorReadAt = now;
+  long distance = getDistanceCm();
+  if (distance > 0 && distance < 7) {
+    depositDetected = true;
+    depositDetectedAt = millis();
+    Serial.print("DEPOSITED:");
+    Serial.print(donorBox);
+    Serial.println(":85");
+  }
 }
 
 void loop() {
-  if (Serial.available() == 0) {
-    return;
+  while (Serial.available() > 0) {
+    char command = Serial.read();
+    if (handleVolunteerCommand(command)) {
+      if (command != 'S') {
+        donorBox = 0;
+      }
+    } else if (donorBox == 0) {
+      if (command == '1') {
+        startDonorDeposit(1);
+      } else if (command == '2' || command == '0') {
+        startDonorDeposit(2);
+      }
+    }
   }
-
-  char command = Serial.read();
-  if (command == '\r' || command == '\n' || command == ' ' || command == '\t') {
-    return;
-  }
-
-  if (handleVolunteerCommand(command)) {
-    return;
-  }
-
-  if (command == '1') {
-    openAndAutoClose(1);
-  } else if (command == '2' || command == '0') {
-    openAndAutoClose(2);
-  }
+  updateDonorDeposit();
 }

@@ -43,8 +43,10 @@ class CustomUser(AbstractUser):
 
     def __str__(self):
         return f'{self.role} | {self.email}'
-
     class Meta:
         verbose_name = 'Пользователь'
         verbose_name_plural = 'Пользователи'
         ordering = ['-created_at']
+
+
+USER_ROLE_CHOICES = CustomUser.Role.choices

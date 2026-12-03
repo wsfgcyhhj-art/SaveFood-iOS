@@ -30,7 +30,7 @@ const CONTROL_LABELS: Record<SmartBoxControlAction, string> = {
   close_1: 'Команда «Закрыть бокс №1» отправлена на станцию.',
   open_2: 'Команда «Открыть бокс №2» отправлена на станцию.',
   close_2: 'Команда «Закрыть бокс №2» отправлена на станцию.',
-  close_and_reset: 'Оба бокса закрыты, станция сброшена.',
+  close_and_reset: 'Станция сброшена. Команда закрытия отправлена.',
 };
 
 export function SmartBoxScanPage() {
@@ -572,7 +572,7 @@ export function SmartBoxScanPage() {
                   {result.command ? `Команда #${result.command}` : 'Отсек заблокирован'}
                 </BadgePill>
                 {result.points_earned > 0 && (
-                  <strong className="smart-box-points">+{result.points_earned} баллов</strong>
+                  <strong className="smart-box-points">+{result.points_earned} баллов после забора</strong>
                 )}
               </div>
 

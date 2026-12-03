@@ -135,6 +135,8 @@ SPECTACULAR_SETTINGS = {
         'tryItOutEnabled': True,
     },
     'ENUM_NAME_OVERRIDES': {
+        'UserRoleEnum': 'apps.users.models.USER_ROLE_CHOICES',
+        'PublicRegistrationRoleEnum': 'apps.users.serializers.PUBLIC_REGISTER_ROLE_CHOICES',
         'SuitabilityCategoryEnum': 'apps.requests.models.SuitabilityCategory.choices',
         'RequestCategoryEnum': 'apps.requests.models.REQUEST_CATEGORY_CHOICES',
         'FractionEnum': [
