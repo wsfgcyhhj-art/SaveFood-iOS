@@ -21,6 +21,20 @@ except ImportError:  # pragma: no cover - optional when --dry-run is used
 
 
 DEFAULT_COMMAND_URL = 'https://82.27.77.11.sslip.io/api/v1/boxes/station_01/command/'
+DEFAULT_POLL_INTERVAL = 0.35
+RECONNECT_INTERVAL_SECONDS = 2.0
+
+SUPPORTED_COMMANDS = {
+    '1': 'Донор: открыть Бокс №1 (Для людей)',
+    '2': 'Донор: открыть Бокс №2 (Переработка)',
+    'O': 'Волонтёр: открыть сразу оба бокса (№1 и №2)',
+    'C': 'Волонтёр: закрыть оба бокса',
+    'A': 'Волонтёр: открыть Бокс №1',
+    'a': 'Волонтёр: закрыть Бокс №1',
+    'B': 'Волонтёр: открыть Бокс №2',
+    'b': 'Волонтёр: закрыть Бокс №2',
+    'S': 'Запрос статуса боксов',
+}
 
 
 def log(message: str) -> None:
@@ -56,7 +70,9 @@ def parse_serial_event(raw_line: str) -> Optional[dict]:
 
     payload: dict = {'event': event_name}
     if len(parts) >= 2 and parts[1].strip().isdigit():
-        payload['box_number'] = int(parts[1].strip())
+        box_num = int(parts[1].strip())
+        if 1 <= box_num <= 10:
+            payload['box_number'] = box_num
     if len(parts) >= 3 and parts[2].strip().isdigit():
         payload['fill_percent'] = max(0, min(100, int(parts[2].strip())))
     return payload
@@ -95,8 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--interval',
         type=float,
-        default=float(os.environ.get('SMART_BOX_POLL_INTERVAL', '0.7')),
-        help='Интервал опроса в секундах (по умолчанию 0.7).',
+        default=float(os.environ.get('SMART_BOX_POLL_INTERVAL', str(DEFAULT_POLL_INTERVAL))),
+        help=f'Интервал опроса в секундах (по умолчанию {DEFAULT_POLL_INTERVAL}).',
     )
     parser.add_argument(
         '--dry-run',
@@ -105,6 +121,15 @@ def build_parser() -> argparse.ArgumentParser:
         help='Режим проверки без физического подключения Arduino (печать команд в терминал).',
     )
     return parser
+
+
+def open_serial_connection(port: str, baud: int):
+    if serial is None:
+        return None
+    ser = serial.Serial(port, baud, timeout=0.05)
+    time.sleep(1.5)  # Allow Arduino auto-reset on Serial open to settle.
+    log(f'[SERIAL] Подключено к {port} ({baud} baud)')
+    return ser
 
 
 def send_telemetry(
@@ -135,17 +160,16 @@ def run_bridge(args: argparse.Namespace) -> int:
         headers['X-Station-Key'] = args.station_key
 
     ser = None
+    last_reconnect_at = 0.0
     if not args.dry_run:
         if serial is None:
             log('[ERROR] Пакет pyserial не установлен. Выполните: pip install pyserial')
             return 1
         try:
-            ser = serial.Serial(args.port, args.baud, timeout=0.05)
-            time.sleep(1.5)  # Allow Arduino auto-reset on Serial open to settle.
-            log(f'[SERIAL] Подключено к {args.port} ({args.baud} baud)')
+            ser = open_serial_connection(args.port, args.baud)
         except Exception as exc:
-            log(f'[ERROR] Не удалось открыть порт {args.port}: {exc}')
-            return 1
+            log(f'[WARN] Порт {args.port} пока недоступен ({exc}). Буду переподключаться...')
+            last_reconnect_at = time.monotonic()
     else:
         log(f'[DRY-RUN] Serial отключён (эмуляция порта {args.port} @ {args.baud} baud)')
 
@@ -167,19 +191,37 @@ def run_bridge(args: argparse.Namespace) -> int:
         while running:
             loop_started = time.monotonic()
 
+            if not args.dry_run and ser is None:
+                if loop_started - last_reconnect_at >= RECONNECT_INTERVAL_SECONDS:
+                    last_reconnect_at = loop_started
+                    try:
+                        ser = open_serial_connection(args.port, args.baud)
+                    except Exception as exc:
+                        log(f'[WARN] Повторное подключение к {args.port} не удалось: {exc}')
+
             try:
                 resp = session.get(args.url, headers=headers, timeout=4)
                 if resp.ok:
                     data = resp.json()
                     cmd = data.get('command')
-                    if cmd in ('1', '2'):
-                        label = 'Бокс №1 (Для людей)' if cmd == '1' else 'Бокс №2 (Переработка)'
+                    if cmd in SUPPORTED_COMMANDS:
+                        label = SUPPORTED_COMMANDS[cmd]
                         if args.dry_run:
                             log(f'[DRY-RUN -> ARDUINO] Команда "{cmd}" ({label})')
                         elif ser is not None:
-                            ser.write(cmd.encode('utf-8'))
-                            ser.flush()
-                            log(f'[SERIAL -> ARDUINO] Отправлен байт "{cmd}" ({label})')
+                            try:
+                                ser.write(cmd.encode('utf-8'))
+                                ser.flush()
+                                log(f'[SERIAL -> ARDUINO] Отправлен байт "{cmd}" ({label})')
+                            except Exception as exc:
+                                log(f'[WARN] Потеряна связь с Serial при записи ({exc}). Переподключение...')
+                                try:
+                                    ser.close()
+                                except Exception:
+                                    pass
+                                ser = None
+                        else:
+                            log(f'[WARN] Команда "{cmd}" ({label}) получена, но Arduino не подключён.')
                 else:
                     log(f'[WARN] Poll HTTP {resp.status_code}: {resp.text[:160]}')
             except requests.RequestException as exc:
@@ -189,12 +231,19 @@ def run_bridge(args: argparse.Namespace) -> int:
                 try:
                     while getattr(ser, 'in_waiting', 0) > 0:
                         raw_line = ser.readline().decode('utf-8', errors='replace')
+                        stripped = raw_line.strip()
+                        if stripped:
+                            log(f'[ARDUINO -> SERIAL] {stripped}')
                         event_payload = parse_serial_event(raw_line)
                         if event_payload:
-                            log(f'[ARDUINO -> SERIAL] {raw_line.strip()}')
                             send_telemetry(session, telemetry_url, headers, event_payload)
                 except Exception as exc:
-                    log(f'[WARN] Ошибка чтения Serial: {exc}')
+                    log(f'[WARN] Потеряна связь с Serial при чтении ({exc}). Переподключение...')
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                    ser = None
 
             elapsed = time.monotonic() - loop_started
             sleep_for = max(0.05, args.interval - elapsed)
@@ -202,7 +251,10 @@ def run_bridge(args: argparse.Namespace) -> int:
     finally:
         session.close()
         if ser is not None:
-            ser.close()
+            try:
+                ser.close()
+            except Exception:
+                pass
         log('[BRIDGE] Остановлен.')
     return 0
 

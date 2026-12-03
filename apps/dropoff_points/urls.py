@@ -4,6 +4,7 @@ from rest_framework.routers import SimpleRouter
 from .views import DropoffPointViewSet
 from .smart_box import (
     SmartBoxCommandView,
+    SmartBoxControlView,
     SmartBoxDetailView,
     SmartBoxScanView,
     SmartBoxTelemetryView,
@@ -21,4 +22,5 @@ boxes_urlpatterns = [
     path('<str:box_id>/scan/', SmartBoxScanView.as_view(), name='smart-box-scan'),
     path('<str:box_id>/command/', SmartBoxCommandView.as_view(), name='smart-box-command'),
     path('<str:box_id>/telemetry/', SmartBoxTelemetryView.as_view(), name='smart-box-telemetry'),
+    path('<str:box_id>/control/', SmartBoxControlView.as_view(), name='smart-box-control'),
 ]

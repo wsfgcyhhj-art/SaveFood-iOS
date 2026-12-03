@@ -8,11 +8,12 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -24,8 +25,18 @@ from .models import DropoffPoint
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
-BOX_CMD_TTL_SECONDS = 20
+BOX_CMD_TTL_SECONDS = 30
 FULL_THRESHOLD_PERCENT = 80
+
+CONTROL_ACTION_COMMANDS = {
+    'open_both': 'O',
+    'close_both': 'C',
+    'open_1': 'A',
+    'close_1': 'a',
+    'open_2': 'B',
+    'close_2': 'b',
+    'close_and_reset': 'C',
+}
 
 
 def get_box_redis():
@@ -35,6 +46,38 @@ def get_box_redis():
         decode_responses=True,
         socket_connect_timeout=2,
         socket_timeout=2,
+    )
+
+
+def enqueue_box_command(box_id: str, command: str) -> None:
+    """Push a command into the FIFO Redis queue for the given station."""
+    r = get_box_redis()
+    key = f'box_cmd_queue:{box_id}'
+    r.rpush(key, command)
+    r.expire(key, BOX_CMD_TTL_SECONDS)
+
+
+def dequeue_box_command(box_id: str) -> str | None:
+    """Atomically pop the next command from FIFO queue (with legacy key fallback)."""
+    r = get_box_redis()
+    cmd = r.lpop(f'box_cmd_queue:{box_id}')
+    if cmd is None:
+        cmd = r.getdel(f'box_cmd:{box_id}')
+    return cmd
+
+
+def _ensure_volunteer_control_access(user) -> None:
+    if user is None or not getattr(user, 'is_authenticated', False):
+        raise PermissionDenied('Требуется авторизация.')
+    if getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
+        return
+    role = getattr(user, 'role', '')
+    if role in ('manager', 'admin'):
+        return
+    if role == 'volunteer' and bool(getattr(user, 'is_verified', False)):
+        return
+    raise PermissionDenied(
+        'Управление умным эко-боксом доступно только верифицированным волонтёрам, менеджерам и администраторам.'
     )
 
 
@@ -72,6 +115,7 @@ class SmartBoxStationOutputSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
     is_full = serializers.BooleanField()
     fill_percent = serializers.IntegerField()
+    pending_pickups_count = serializers.IntegerField()
 
 
 class SmartBoxScanInputSerializer(serializers.Serializer):
@@ -115,6 +159,19 @@ class SmartBoxTelemetryOutputSerializer(serializers.Serializer):
     request_status = serializers.CharField(allow_null=True)
 
 
+class SmartBoxControlInputSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=list(CONTROL_ACTION_COMMANDS.keys()))
+
+
+class SmartBoxControlOutputSerializer(serializers.Serializer):
+    box_id = serializers.CharField()
+    action = serializers.CharField()
+    command = serializers.CharField()
+    picked_up_count = serializers.IntegerField()
+    station_is_full = serializers.BooleanField()
+    fill_percent = serializers.IntegerField()
+
+
 @extend_schema(tags=['Smart Boxes (Physical AI)'])
 class SmartBoxDetailView(APIView):
     authentication_classes = []
@@ -129,6 +186,11 @@ class SmartBoxDetailView(APIView):
         if station is None:
             raise NotFound(f'Станция "{box_id}" не найдена.')
 
+        pending_pickups_count = FoodRequest.objects.filter(
+            dropoff_point=station,
+            status__in=[FoodRequestStatus.READY_FOR_PICKUP, FoodRequestStatus.CREATED],
+        ).count()
+
         return Response(
             {
                 'box_id': station.code,
@@ -137,6 +199,7 @@ class SmartBoxDetailView(APIView):
                 'is_active': station.is_active,
                 'is_full': station.is_full,
                 'fill_percent': station.fill_percent,
+                'pending_pickups_count': pending_pickups_count,
             },
             status=status.HTTP_200_OK,
         )
@@ -198,7 +261,7 @@ class SmartBoxScanView(APIView):
             points_earned = int(ai_result.get('points_reward') or calculate_points_reward('EDIBLE', 1.0))
 
         if command in ('1', '2'):
-            get_box_redis().set(f'box_cmd:{box_id}', command, ex=BOX_CMD_TTL_SECONDS)
+            enqueue_box_command(box_id, command)
 
         if is_food:
             donor, award_now = _resolve_smart_box_donor(getattr(request, 'user', None))
@@ -265,7 +328,7 @@ class SmartBoxCommandView(APIView):
         _verify_station_key(request)
         _resolve_station(box_id)
 
-        cmd = get_box_redis().getdel(f'box_cmd:{box_id}')
+        cmd = dequeue_box_command(box_id)
         if cmd is not None:
             log_msg = f'[SMART_BOX] station={box_id} command_dispatched={cmd}'
             print(log_msg, flush=True)
@@ -330,6 +393,80 @@ class SmartBoxTelemetryView(APIView):
                 'is_full': station.is_full,
                 'request_id': updated_request.pk if updated_request else None,
                 'request_status': updated_request.status if updated_request else None,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+@extend_schema(tags=['Smart Boxes (Physical AI)'])
+class SmartBoxControlView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    @extend_schema(
+        summary='Пульт управления умным эко-боксом для волонтёра',
+        request=SmartBoxControlInputSerializer,
+        responses={200: SmartBoxControlOutputSerializer},
+    )
+    def post(self, request, box_id: str):
+        _ensure_volunteer_control_access(request.user)
+        station = _resolve_station(box_id)
+
+        serializer = SmartBoxControlInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data['action']
+        cmd = CONTROL_ACTION_COMMANDS[action]
+        picked_up_count = 0
+
+        if action == 'close_and_reset':
+            with transaction.atomic():
+                station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
+                station.is_full = False
+                station.fill_percent = 0
+                station.save(update_fields=['is_full', 'fill_percent', 'updated_at'])
+
+                now = timezone.now()
+                active_requests = list(
+                    FoodRequest.objects
+                    .select_for_update()
+                    .select_related('donor')
+                    .filter(
+                        dropoff_point=station,
+                        status__in=[FoodRequestStatus.READY_FOR_PICKUP, FoodRequestStatus.CREATED],
+                    )
+                )
+                for food_req in active_requests:
+                    food_req.status = FoodRequestStatus.PICKED_UP
+                    food_req.volunteer = request.user
+                    food_req.picked_up_at = now
+                    if not food_req.points_awarded:
+                        if food_req.points_reward > 0 and food_req.donor_id:
+                            User.objects.filter(pk=food_req.donor_id).update(
+                                points_balance=F('points_balance') + food_req.points_reward
+                            )
+                        food_req.points_awarded = True
+                    food_req.save(
+                        update_fields=['status', 'volunteer', 'picked_up_at', 'points_awarded', 'updated_at']
+                    )
+                picked_up_count = len(active_requests)
+
+        enqueue_box_command(box_id, cmd)
+
+        log_msg = (
+            f'[SMART_BOX] station={box_id} volunteer_control={action} cmd={cmd} '
+            f'picked_up={picked_up_count} user={request.user.pk}'
+        )
+        print(log_msg, flush=True)
+        logger.info(log_msg)
+
+        return Response(
+            {
+                'box_id': box_id,
+                'action': action,
+                'command': cmd,
+                'picked_up_count': picked_up_count,
+                'station_is_full': station.is_full,
+                'fill_percent': station.fill_percent,
             },
             status=status.HTTP_200_OK,
         )

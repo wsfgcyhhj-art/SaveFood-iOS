@@ -402,6 +402,54 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
   align-items: center;
 }
 
+.volunteer-box-panel {
+  gap: 14px;
+  border: 1.5px solid rgba(21, 128, 61, 0.25);
+  background: linear-gradient(180deg, rgba(240, 253, 244, 0.72) 0%, #FFFFFF 100%);
+}
+
+.volunteer-box-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.volunteer-box-metric {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: var(--bg-soft, #F8FAFC);
+  border: 1px solid var(--border, #E2E8F0);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+.volunteer-box-metric strong {
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.volunteer-box-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.volunteer-box-grid .btn {
+  min-height: 44px;
+}
+
+.volunteer-box-feedback {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ECFDF3;
+  border: 1px solid #ABEFC6;
+  color: #067647;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .retry-banner {
   display: flex;
   flex-direction: column;

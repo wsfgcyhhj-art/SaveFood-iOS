@@ -382,3 +382,116 @@ test('QrScannerModal works in Capacitor/standalone mode at 390x844 and decodes s
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+test('Volunteer logs in from /#box/station_01 via returnHash, opens both boxes, and resets station at 390x844', async ({ page }) => {
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', err => pageErrors.push(err.message));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const volunteerUser = {
+    id: 42,
+    email: 'volunteer@savefood.test',
+    full_name: 'Улар Волонтёр',
+    phone: '+996 555 111 222',
+    role: 'volunteer',
+    organization: 1,
+    points_balance: 120,
+    is_verified: true,
+    is_email_verified: true,
+    created_at: '2026-12-01T10:00:00Z',
+  };
+
+  let stationState = {
+    box_id: 'station_01',
+    name: 'Умный эко-бокс SaveFood №1 — Бишкек',
+    address: 'Бишкек, проспект Чуй, 155',
+    is_active: true,
+    is_full: true,
+    fill_percent: 85,
+    pending_pickups_count: 2,
+  };
+  const actionsSent = [];
+
+  await page.route('**/api/v1/config/', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildConfigPayload()) }),
+  );
+  await page.route('**/api/v1/auth/login/', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ access: 'vol-access', refresh: 'vol-refresh' }),
+    }),
+  );
+  await page.route('**/api/v1/users/me/', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(volunteerUser) }),
+  );
+  await page.route('**/api/v1/boxes/station_01/', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stationState) }),
+  );
+  await page.route('**/api/v1/boxes/station_01/control/', async route => {
+    const payload = route.request().postDataJSON();
+    actionsSent.push(payload.action);
+    if (payload.action === 'open_both') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          box_id: 'station_01',
+          action: 'open_both',
+          command: 'O',
+          picked_up_count: 0,
+          station_is_full: true,
+          fill_percent: 85,
+        }),
+      });
+      return;
+    }
+    stationState = { ...stationState, is_full: false, fill_percent: 0, pending_pickups_count: 0 };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box_id: 'station_01',
+        action: 'close_and_reset',
+        command: 'C',
+        picked_up_count: 2,
+        station_is_full: false,
+        fill_percent: 0,
+      }),
+    });
+  });
+
+  await page.goto('/#box/station_01');
+  await expect(page.getByTestId('smart-box-volunteer-login')).toBeVisible();
+  await page.getByTestId('smart-box-volunteer-login').click();
+
+  await expect(page.locator('[data-screen="auth"]')).toBeVisible();
+  await page.locator('input[name="email"]').fill('volunteer@savefood.test');
+  await page.locator('input[name="password"]').fill('SecretPass123');
+  await page.locator('#auth-form button[type="submit"]').click();
+
+  await expect(page).toHaveURL(/#box\/station_01/);
+  await expect(page.getByTestId('volunteer-box-panel')).toBeVisible();
+  await expect(page.getByTestId('volunteer-box-status')).toContainText('85%');
+  await expect(page.getByTestId('volunteer-box-status')).toContainText('Заполнен');
+
+  await page.getByTestId('box-ctrl-open-both').click();
+  await expect(page.getByTestId('volunteer-box-feedback')).toContainText('Команда #O');
+
+  await page.getByTestId('box-ctrl-close-reset').click();
+  await expect(page.getByTestId('volunteer-box-feedback')).toContainText('Забрано заявок: 2');
+  await expect(page.getByTestId('volunteer-box-status')).toContainText('Свободен');
+  await expect(page.getByTestId('volunteer-box-status')).toContainText('0%');
+
+  await page.getByTestId('smart-box-tab-donor').click();
+  await expect(page.getByTestId('smart-box-upload')).toBeVisible();
+
+  expect(actionsSent).toEqual(['open_both', 'close_and_reset']);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

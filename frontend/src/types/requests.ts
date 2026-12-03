@@ -36,6 +36,25 @@ export interface SmartBoxStation {
   is_active: boolean;
   is_full: boolean;
   fill_percent: number;
+  pending_pickups_count?: number;
+}
+
+export type SmartBoxControlAction =
+  | 'open_both'
+  | 'close_both'
+  | 'open_1'
+  | 'close_1'
+  | 'open_2'
+  | 'close_2'
+  | 'close_and_reset';
+
+export interface SmartBoxControlResult {
+  box_id: string;
+  action: SmartBoxControlAction;
+  command: string;
+  picked_up_count: number;
+  station_is_full: boolean;
+  fill_percent: number;
 }
 
 export interface SmartBoxScanResult {
