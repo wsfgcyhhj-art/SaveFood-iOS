@@ -9,12 +9,12 @@ function readEnvNumber(raw: string | undefined, fallback: number): number {
 const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
 
 export const PHOTO_COMPRESSION_CONFIG = {
-  maxSide: readEnvNumber(metaEnv?.VITE_PHOTO_MAX_SIDE, 1024),
-  fallbackMaxSide: 800,
-  targetMaxBytes: readEnvNumber(metaEnv?.VITE_PHOTO_TARGET_BYTES, 240 * 1024),
-  initialQuality: 0.82,
-  minQuality: 0.68,
-  qualityStep: 0.04,
+  maxSide: readEnvNumber(metaEnv?.VITE_PHOTO_MAX_SIDE, 896),
+  fallbackMaxSide: 672,
+  targetMaxBytes: readEnvNumber(metaEnv?.VITE_PHOTO_TARGET_BYTES, 140 * 1024),
+  initialQuality: 0.78,
+  minQuality: 0.56,
+  qualityStep: 0.06,
 } as const;
 
 export function validateImageFile(file: File | null | undefined): File {

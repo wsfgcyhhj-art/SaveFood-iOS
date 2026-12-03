@@ -27,6 +27,7 @@ User = get_user_model()
 
 BOX_CMD_TTL_SECONDS = 30
 FULL_THRESHOLD_PERCENT = 80
+SCAN_MAX_DISPATCH_SECONDS = 14.0
 
 CONTROL_ACTION_COMMANDS = {
     'open_both': 'O',
@@ -219,6 +220,7 @@ class SmartBoxScanView(APIView):
         responses={200: SmartBoxScanOutputSerializer},
     )
     def post(self, request, box_id: str):
+        started_at = time.monotonic()
         station = _resolve_station(box_id)
         serializer = SmartBoxScanInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -226,7 +228,6 @@ class SmartBoxScanView(APIView):
         photo = serializer.validated_data['photo']
         description = (serializer.validated_data.get('description') or '').strip()
 
-        started_at = time.monotonic()
         ai_result = analyze_food_with_gemini(
             description=description or 'Фото продукта у умного эко-бокса',
             image_file=photo,
@@ -258,6 +259,17 @@ class SmartBoxScanView(APIView):
             box_number = 1
             box_label = 'Бокс №1 — Для людей'
             points_earned = int(ai_result.get('points_reward') or calculate_points_reward('EDIBLE', 1.0))
+
+        elapsed_s = time.monotonic() - started_at
+        if elapsed_s > SCAN_MAX_DISPATCH_SECONDS:
+            latency_ms = int(round(elapsed_s * 1000))
+            log_msg = f'[SMART_BOX] station={box_id} category={ai_category} cmd=SKIPPED_TIMEOUT latency={latency_ms}ms'
+            print(log_msg, flush=True)
+            logger.warning(log_msg)
+            return Response(
+                {'detail': 'Превышено время анализа фото. Повторите сканирование.'},
+                status=status.HTTP_504_GATEWAY_TIMEOUT,
+            )
 
         if command in ('1', '2'):
             enqueue_box_command(box_id, command)

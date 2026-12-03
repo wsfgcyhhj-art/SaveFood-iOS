@@ -1,11 +1,22 @@
 import base64
 import hashlib
+import io
 import json
+import logging
 import mimetypes
 import time
 import requests
+from PIL import Image, ImageOps
 from django.conf import settings
 from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
+
+AI_FIRST_TIMEOUT_SECONDS = 7.0
+AI_RETRY_TIMEOUT_SECONDS = 5.0
+AI_TOTAL_BUDGET_SECONDS = 11.0
+AI_IMAGE_MAX_SIDE = 768
+AI_IMAGE_JPEG_QUALITY = 80
 
 
 RECYCLING_KEYWORDS = (
@@ -179,6 +190,34 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
     }
 
 
+def _prepare_image_for_gemini(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
+    """Compress and resize image to max 768px JPEG before sending base64 to Gemini."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img = ImageOps.exif_transpose(img)
+            needs_resize = max(img.size) > AI_IMAGE_MAX_SIDE
+            needs_reencode = needs_resize or mime_type != 'image/jpeg' or len(image_bytes) > 140 * 1024
+            if not needs_reencode:
+                return image_bytes, mime_type
+
+            if img.mode in ('RGBA', 'LA', 'P'):
+                rgba = img.convert('RGBA')
+                bg = Image.new('RGB', rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                img = bg
+            elif img.mode != 'RGB':
+                img = img.convert('RGB')
+
+            if needs_resize:
+                img.thumbnail((AI_IMAGE_MAX_SIDE, AI_IMAGE_MAX_SIDE), Image.Resampling.LANCZOS)
+
+            buf = io.BytesIO()
+            img.save(buf, format='JPEG', quality=AI_IMAGE_JPEG_QUALITY, optimize=True)
+            return buf.getvalue(), 'image/jpeg'
+    except Exception:
+        return image_bytes, mime_type
+
+
 def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float = 1.0) -> dict:
     api_key = getattr(settings, 'GEMINI_API_KEY', '')
     model = getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')
@@ -187,32 +226,25 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         return fallback_analyze_food(description, weight_kg)
 
     image_bytes = b''
-    image_part = None
+    mime_type = 'image/jpeg'
     if image_file is not None:
         try:
             image_file.seek(0)
             image_bytes = image_file.read()
             image_file.seek(0)
-            mime_type, _ = mimetypes.guess_type(getattr(image_file, 'name', 'photo.jpg'))
-            if not mime_type:
-                mime_type = 'image/jpeg'
-            image_part = {
-                'inline_data': {
-                    'mime_type': mime_type,
-                    'data': base64.b64encode(image_bytes).decode('utf-8'),
-                }
-            }
+            guessed_mime, _ = mimetypes.guess_type(getattr(image_file, 'name', 'photo.jpg'))
+            if guessed_mime:
+                mime_type = guessed_mime
         except Exception:
             image_bytes = b''
-            image_part = None
 
-    if image_part is None:
+    if not image_bytes:
         return fallback_analyze_food(description, weight_kg)
 
     cache_hash = hashlib.sha256()
     cache_hash.update(f'{model}\0{description}\0'.encode('utf-8'))
     cache_hash.update(image_bytes)
-    cache_key = f'ai:gemini:v4:{cache_hash.hexdigest()}'
+    cache_key = f'ai:gemini:v5:{cache_hash.hexdigest()}'
     try:
         cached = cache.get(cache_key)
     except Exception:
@@ -224,21 +256,35 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         res['co2_saved_kg'] = calculate_co2_saved_kg(res['ai_category'], weight_kg)
         return res
 
+    prepared_bytes, prepared_mime = _prepare_image_for_gemini(image_bytes, mime_type)
+    image_part = {
+        'inline_data': {
+            'mime_type': prepared_mime,
+            'data': base64.b64encode(prepared_bytes).decode('utf-8'),
+        }
+    }
+
     prompt = (
         f"Фотография приложена: {'ДА — изображение имеет абсолютный приоритет над текстом.' if image_part else 'НЕТ — фото не передано, не утверждай визуальные факты.'}\n"
         f"Описание от пользователя (может не совпадать с фото): {description}\n"
         f"Указанный вес (кг): {weight_kg}"
     )
 
-    parts = [{'text': prompt}]
-    if image_part is not None:
-        parts.append(image_part)
+    parts = [{'text': prompt}, image_part]
 
     candidate_models = list(dict.fromkeys([
         model,
         'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
         'gemini-flash-lite-latest',
     ]))
+    attempt_plan = [
+        (candidate_models[0], AI_FIRST_TIMEOUT_SECONDS),
+        (
+            candidate_models[1] if len(candidate_models) > 1 else candidate_models[0],
+            AI_RETRY_TIMEOUT_SECONDS,
+        ),
+    ]
     base_generation_config = {
         'responseMimeType': 'application/json',
         'temperature': 0.1,
@@ -248,40 +294,64 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
         'contents': [{'parts': parts}],
     }
 
+    started_at = time.monotonic()
+    deadline = started_at + AI_TOTAL_BUDGET_SECONDS
+    fallback_reason = 'unknown'
+
     try:
         response = None
-        for idx, candidate_model in enumerate(candidate_models):
+        for idx, (candidate_model, max_timeout) in enumerate(attempt_plan):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.2:
+                fallback_reason = 'budget_exceeded'
+                response = None
+                break
+
+            attempt_timeout = round(min(max_timeout, remaining), 2)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
             generation_config = dict(base_generation_config)
-            if candidate_model in ('gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'):
+            if candidate_model.startswith('gemini-3'):
                 generation_config['thinkingConfig'] = {'thinkingLevel': 'MINIMAL'}
             payload = {**payload_base, 'generationConfig': generation_config}
-            max_attempts = 2 if idx == 0 else 1
-            for attempt in range(max_attempts):
-                try:
-                    response = requests.post(
-                        url,
-                        params={'key': api_key},
-                        json=payload,
-                        timeout=10,
-                    )
-                    if response.status_code == 200:
-                        break
-                    if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < max_attempts:
-                        time.sleep(0.4)
-                        continue
+
+            try:
+                response = requests.post(
+                    url,
+                    params={'key': api_key},
+                    json=payload,
+                    timeout=attempt_timeout,
+                )
+                resp_status = getattr(response, 'status_code', None)
+                if not isinstance(resp_status, int) or resp_status == 200:
                     break
-                except requests.Timeout:
-                    if attempt + 1 < max_attempts:
-                        continue
-                    response = None
-                    break
-            if response is not None and response.status_code == 200:
+                fallback_reason = f'http_{resp_status}'
+                if resp_status in (404, 429, 500, 502, 503, 504) and idx == 0:
+                    if candidate_model == attempt_plan[1][0] and (deadline - time.monotonic()) > 0.7:
+                        time.sleep(0.2)
+                    continue
                 break
-            if response is not None and response.status_code not in (429, 500, 502, 503, 504):
-                break
-        if response is None:
-            raise requests.Timeout('Gemini request timed out across candidate models')
+            except requests.Timeout:
+                fallback_reason = 'timeout'
+                response = None
+                continue
+            except requests.RequestException:
+                fallback_reason = 'request_error'
+                response = None
+                continue
+
+        resp_status = getattr(response, 'status_code', None) if response is not None else None
+        if response is None or (isinstance(resp_status, int) and resp_status != 200):
+            elapsed_ms = int(round((time.monotonic() - started_at) * 1000))
+            if (
+                fallback_reason in ('timeout', 'budget_exceeded', 'request_error')
+                or fallback_reason.startswith('http_5')
+                or fallback_reason in ('http_429', 'http_404')
+            ):
+                log_msg = f'[AI_TIMEOUT_FALLBACK] model={model} elapsed={elapsed_ms}ms reason={fallback_reason}'
+                print(log_msg, flush=True)
+                logger.warning(log_msg)
+            return fallback_analyze_food(description, weight_kg)
+
         response.raise_for_status()
         data = response.json()
         parts_list = data.get('candidates', [{}])[0].get('content', {}).get('parts', [])

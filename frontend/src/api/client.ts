@@ -165,6 +165,7 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
+  const startedAt = Date.now();
   const controller = new AbortController();
   let timedOut = false;
   let abortedByCaller = false;
@@ -183,16 +184,7 @@ export async function apiRequest<T>(
         }, timeoutMs)
       : undefined;
 
-  const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}/${normalizedPath}`, {
-      method,
-      headers,
-      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
-      signal: controller.signal,
-    });
-  } catch (err) {
+  const throwIfAbortedOrTimedOut = (err?: unknown) => {
     if (abortedByCaller || signal?.aborted) {
       throw new ApiError(NETWORK_ERROR_COPY.ABORTED.message, 0, NETWORK_ERROR_KIND.ABORTED);
     }
@@ -202,57 +194,88 @@ export async function apiRequest<T>(
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
     }
-    throw new ApiError(NETWORK_ERROR_COPY.OFFLINE.message, 0, NETWORK_ERROR_KIND.OFFLINE);
+  };
+
+  const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/${normalizedPath}`, {
+        method,
+        headers,
+        body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      throwIfAbortedOrTimedOut(err);
+      throw new ApiError(NETWORK_ERROR_COPY.OFFLINE.message, 0, NETWORK_ERROR_KIND.OFFLINE);
+    }
+
+    throwIfAbortedOrTimedOut();
+
+    const currentRefresh = getRefreshToken();
+    if (response.status === 401 && auth && currentRefresh && allowRetry) {
+      const remainingBeforeRefresh =
+        timeoutMs > 0 ? Math.max(1000, timeoutMs - (Date.now() - startedAt)) : timeoutMs;
+      if (!renewingPromise) {
+        renewingPromise = apiRequest<AuthTokens>(
+          'auth/token/refresh/',
+          { method: 'POST', body: { refresh: currentRefresh }, auth: false, timeoutMs: remainingBeforeRefresh },
+          false,
+        )
+          .then(nextTokens => {
+            setTokens({ access: nextTokens.access, refresh: nextTokens.refresh || currentRefresh });
+          })
+          .catch(error => {
+            setTokens(null);
+            unauthorizedHandler?.();
+            throw error;
+          })
+          .finally(() => {
+            renewingPromise = null;
+          });
+      }
+      await renewingPromise;
+      throwIfAbortedOrTimedOut();
+      if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+        throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
+      }
+      const nextRemainingMs =
+        timeoutMs > 0 ? Math.max(1000, timeoutMs - (Date.now() - startedAt)) : timeoutMs;
+      return apiRequest<T>(path, { ...options, timeoutMs: nextRemainingMs }, false);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch (err) {
+      throwIfAbortedOrTimedOut(err);
+      data = { detail: 'Сервер вернул неожиданный ответ.' };
+    }
+
+    throwIfAbortedOrTimedOut();
+
+    if (!response.ok) {
+      if (response.status === 401 && auth) {
+        setTokens(null);
+        unauthorizedHandler?.();
+      }
+      throw new ApiError(
+        extractErrorMessage(data, response.status),
+        response.status,
+        classifyHttpStatus(response.status),
+      );
+    }
+
+    return data as T;
   } finally {
     if (timerId !== undefined) window.clearTimeout(timerId);
     signal?.removeEventListener('abort', onExternalAbort);
   }
-
-  const currentRefresh = getRefreshToken();
-  if (response.status === 401 && auth && currentRefresh && allowRetry) {
-    if (!renewingPromise) {
-      renewingPromise = apiRequest<AuthTokens>(
-        'auth/token/refresh/',
-        { method: 'POST', body: { refresh: currentRefresh }, auth: false, timeoutMs },
-        false,
-      )
-        .then(nextTokens => {
-          setTokens({ access: nextTokens.access, refresh: nextTokens.refresh || currentRefresh });
-        })
-        .catch(error => {
-          setTokens(null);
-          unauthorizedHandler?.();
-          throw error;
-        })
-        .finally(() => {
-          renewingPromise = null;
-        });
-    }
-    await renewingPromise;
-    return apiRequest<T>(path, options, false);
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const data: unknown = await response
-    .json()
-    .catch(() => ({ detail: 'Сервер вернул неожиданный ответ.' }));
-
-  if (!response.ok) {
-    if (response.status === 401 && auth) {
-      setTokens(null);
-      unauthorizedHandler?.();
-    }
-    throw new ApiError(
-      extractErrorMessage(data, response.status),
-      response.status,
-      classifyHttpStatus(response.status),
-    );
-  }
-
-  return data as T;
 }
 
 export async function fetchAll<T>(path: string, auth = true): Promise<T[]> {

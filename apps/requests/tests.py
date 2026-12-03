@@ -270,8 +270,7 @@ class RequestPermissionsTests(APITestCase):
         ok_resp.json.return_value = {'candidates': [{'content': {'parts': [{'text':
             '{"is_food":true,"photo_matches_description":false,"food_type":"Плов","ai_category":"EDIBLE","ai_comment":"На фото плов.","points_reward":70}'}]}}]}
         with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.1-flash-lite'):
-            with patch('apps.requests.ai_service.time.sleep') as mock_sleep, \
-                 patch('apps.requests.ai_service.requests.post', side_effect=[Mock(status_code=503), Mock(status_code=503), ok_resp]) as post:
+            with patch('apps.requests.ai_service.requests.post', side_effect=[Mock(status_code=503), ok_resp]) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Напитки', 'weight_kg': 2,
                     'photo': SimpleUploadedFile('plov503.png', image.getvalue(), content_type='image/png'),
@@ -279,8 +278,52 @@ class RequestPermissionsTests(APITestCase):
                 self.assertEqual(r.status_code, 200, r.data)
                 self.assertEqual(r.data['source'], 'gemini')
                 self.assertFalse(r.data['photo_matches_description'])
-                mock_sleep.assert_called_once()
+                self.assertEqual(post.call_count, 2)
                 self.assertIn('gemini-3.5-flash-lite', post.call_args_list[-1].args[0])
+
+    def test_gemini_timeout_budget_triggers_ai_timeout_fallback(self):
+        import requests as http_requests
+        self.client.force_authenticate(self.donor)
+        image = io.BytesIO(); Image.new('RGB', (64, 64), color=(180, 120, 80)).save(image, 'JPEG')
+        with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.1-flash-lite'):
+            with patch('apps.requests.ai_service.requests.post', side_effect=http_requests.Timeout('read timeout')) as post, \
+                 self.assertLogs('apps.requests.ai_service', level='WARNING') as logs:
+                r = self.client.post('/api/v1/ai/analyze-food/', {
+                    'description': 'Свежий хлеб', 'weight_kg': 1,
+                    'photo': SimpleUploadedFile('bread_timeout.jpg', image.getvalue(), content_type='image/jpeg'),
+                }, format='multipart')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['source'], 'fallback')
+        self.assertEqual(post.call_count, 2)
+        self.assertLessEqual(post.call_args_list[0].kwargs['timeout'], 7.0)
+        self.assertLessEqual(post.call_args_list[1].kwargs['timeout'], 5.0)
+        self.assertTrue(any('[AI_TIMEOUT_FALLBACK]' in line for line in logs.output))
+
+    def test_gemini_server_resizes_image_to_768_jpeg_and_uses_minimal_thinking(self):
+        import base64
+        self.client.force_authenticate(self.donor)
+        image = io.BytesIO()
+        Image.new('RGB', (1600, 1200), color=(200, 140, 70)).save(image, 'PNG')
+        ok_resp = Mock(status_code=200)
+        ok_resp.json.return_value = {'candidates': [{'content': {'parts': [{'text':
+            '{"is_food":true,"photo_matches_description":true,"food_type":"Плов","ai_category":"EDIBLE","ai_comment":"Свежий плов.","points_reward":60}'}]}}]}
+        with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.5-flash-lite'):
+            with patch('apps.requests.ai_service.requests.post', return_value=ok_resp) as post:
+                r = self.client.post('/api/v1/ai/analyze-food/', {
+                    'description': 'Плов', 'weight_kg': 1,
+                    'photo': SimpleUploadedFile('big_plov.png', image.getvalue(), content_type='image/png'),
+                }, format='multipart')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['source'], 'gemini')
+        sent_json = post.call_args.kwargs['json']
+        gen_cfg = sent_json['generationConfig']
+        self.assertEqual(gen_cfg.get('thinkingConfig'), {'thinkingLevel': 'MINIMAL'})
+        inline = sent_json['contents'][0]['parts'][1]['inline_data']
+        self.assertEqual(inline['mime_type'], 'image/jpeg')
+        decoded = base64.b64decode(inline['data'])
+        with Image.open(io.BytesIO(decoded)) as resized:
+            self.assertLessEqual(max(resized.size), 768)
+            self.assertEqual(resized.format, 'JPEG')
 
     def test_non_food_analysis_returns_not_food_and_blocks_request_creation(self):
         self.client.force_authenticate(self.donor)

@@ -559,3 +559,31 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(res_again.data['picked_up_count'], 0)
         self.donor.refresh_from_db()
         self.assertEqual(self.donor.points_balance, 160)
+
+    def test_scan_late_response_over_14s_skips_redis_and_returns_504(self):
+        before_count = FoodRequest.objects.count()
+        with patch(
+            'apps.dropoff_points.smart_box.time.monotonic',
+            side_effect=[100.0, 115.2],
+        ), patch(
+            'apps.dropoff_points.smart_box.analyze_food_with_gemini',
+            return_value={
+                'is_food': True,
+                'ai_category': 'EDIBLE',
+                'food_type': 'Плов',
+                'ai_comment': 'Свежий плов.',
+                'storage_requirement': 'FRIDGE',
+                'safe_window_hours': 3,
+                'estimated_portions': 2,
+                'points_reward': 60,
+            },
+        ):
+            res = self.client.post(
+                '/api/v1/boxes/station_01/scan/',
+                {'photo': make_test_image(), 'description': 'Плов'},
+                format='multipart',
+            )
+
+        self.assertEqual(res.status_code, 504)
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+        self.assertEqual(FoodRequest.objects.count(), before_count)
