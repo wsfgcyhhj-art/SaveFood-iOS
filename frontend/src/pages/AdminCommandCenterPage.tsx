@@ -66,9 +66,8 @@ export function AdminCommandCenterPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (subTab && ADMIN_TABS.some(t => t.key === subTab)) {
-      setTab(subTab as AdminTab);
-    }
+    const matched = ADMIN_TABS.find(t => t.key === subTab);
+    if (matched) setTab(matched.key);
   }, [subTab]);
 
   const loadData = useCallback(async () => {

@@ -11,16 +11,16 @@ import type { DropoffPoint } from '../../types';
 import { FOOD_CATEGORY } from '../../types';
 import { getEcoPinIcon } from './ecoIcons';
 
-export interface LocationPickerMapProps {
+interface LocationPickerMapProps<Point extends DropoffPoint> {
   id: string;
   ariaLabel: string;
   className?: string;
   latitude: string | number;
   longitude: string | number;
   zoom?: number;
-  points?: DropoffPoint[];
+  points?: Point[];
   onPick: (lat: string, lng: string) => void;
-  onPointClick?: (point: DropoffPoint) => void;
+  onPointClick?: (point: Point) => void;
 }
 
 function ClickHandler({ onPick }: { onPick: (lat: string, lng: string) => void }) {
@@ -32,7 +32,7 @@ function ClickHandler({ onPick }: { onPick: (lat: string, lng: string) => void }
   return null;
 }
 
-export function LocationPickerMap({
+export function LocationPickerMap<Point extends DropoffPoint>({
   id,
   ariaLabel,
   className = 'map-canvas',
@@ -42,7 +42,7 @@ export function LocationPickerMap({
   points = [],
   onPick,
   onPointClick,
-}: LocationPickerMapProps) {
+}: LocationPickerMapProps<Point>) {
   const { config, getFacilityLabel } = useConfig();
   const fallbackCenter = config?.map_default_center;
   if (!fallbackCenter) {

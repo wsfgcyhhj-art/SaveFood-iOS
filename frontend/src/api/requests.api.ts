@@ -52,20 +52,15 @@ export const requestsApi = {
       body: { final_category: finalCategory },
     }),
   deliver: (id: number, payload: DeliverPayload, signal?: AbortSignal): Promise<FoodRequest> => {
-    const hasExtras = Boolean(
-      payload.delivery_photo ||
-        (payload.delivery_lat !== null &&
-          payload.delivery_lat !== undefined &&
-          payload.delivery_lng !== null &&
-          payload.delivery_lng !== undefined),
-    );
-    if (hasExtras) {
+    const { delivery_photo: photo, delivery_lat: lat, delivery_lng: lng } = payload;
+    const hasCoordinates = lat != null && lng != null;
+    if (photo || hasCoordinates) {
       const fd = new FormData();
       fd.set('dropoff_point_id', String(payload.dropoff_point_id));
-      if (payload.delivery_photo) fd.set('delivery_photo', payload.delivery_photo);
-      if (payload.delivery_lat !== null && payload.delivery_lat !== undefined && payload.delivery_lng !== null && payload.delivery_lng !== undefined) {
-        fd.set('delivery_lat', String(payload.delivery_lat));
-        fd.set('delivery_lng', String(payload.delivery_lng));
+      if (photo) fd.set('delivery_photo', photo);
+      if (hasCoordinates) {
+        fd.set('delivery_lat', String(lat));
+        fd.set('delivery_lng', String(lng));
       }
       return apiRequest<FoodRequest>(`requests/${id}/deliver/`, {
         method: 'PATCH',

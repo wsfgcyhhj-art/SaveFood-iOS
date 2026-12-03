@@ -7,9 +7,10 @@ import {
 } from 'react';
 import jsQR from 'jsqr';
 import { useRouter } from '../../context/RouterContext';
+import { decodeImage } from '../../utils/media';
 import { Icon } from './Icon';
 
-export interface QrScannerModalProps {
+interface QrScannerModalProps {
   open: boolean;
   onClose: () => void;
 }
@@ -18,7 +19,7 @@ type LiveCameraState = 'loading' | 'ready' | 'unavailable';
 
 const MAX_QR_PHOTO_BYTES = 20 * 1024 * 1024;
 
-export function extractBoxIdFromQr(rawText: string): string | null {
+function extractBoxIdFromQr(rawText: string): string | null {
   const trimmed = rawText.trim();
   if (!trimmed) return null;
 
@@ -32,58 +33,6 @@ export function extractBoxIdFromQr(rawText: string): string | null {
     return trimmed;
   }
   return null;
-}
-
-interface DecodedSource {
-  source: CanvasImageSource;
-  width: number;
-  height: number;
-  cleanup: () => void;
-}
-
-async function decodeImageSource(file: File): Promise<DecodedSource> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        cleanup: () => bitmap.close(),
-      };
-    } catch {
-      try {
-        const bitmap = await createImageBitmap(file);
-        return {
-          source: bitmap,
-          width: bitmap.width,
-          height: bitmap.height,
-          cleanup: () => bitmap.close(),
-        };
-      } catch {
-        // Fallback to HTMLImageElement for older WebView builds.
-      }
-    }
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Не удалось прочитать изображение.'));
-      el.src = objectUrl;
-    });
-    return {
-      source: img,
-      width: img.naturalWidth || img.width,
-      height: img.naturalHeight || img.height,
-      cleanup: () => URL.revokeObjectURL(objectUrl),
-    };
-  } catch (err) {
-    URL.revokeObjectURL(objectUrl);
-    throw err;
-  }
 }
 
 function tryDecodeOnCanvas(
@@ -115,7 +64,7 @@ function tryDecodeOnCanvas(
 }
 
 async function decodeQrFromImageFile(file: File): Promise<string | null> {
-  const decoded = await decodeImageSource(file);
+  const decoded = await decodeImage(file);
   try {
     const firstPass = tryDecodeOnCanvas(decoded.source, decoded.width, decoded.height, 1200);
     if (firstPass) return firstPass;
@@ -228,7 +177,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     if (!file) return;
 
     if (file.size <= 0 || file.size > MAX_QR_PHOTO_BYTES) {
-      setScanError('Выберите изображение размером до 20 МБ.');
+      setScanError('Выберите фото до 20 МБ.');
       return;
     }
 
@@ -243,7 +192,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
         go('box', boxId);
         return;
       }
-      setScanError('QR-код станции на фото не найден. Сделайте фото ближе.');
+      setScanError('QR-код станции на фото не найден. Поднесите камеру ближе.');
     } catch {
       setScanError('Не удалось обработать фото. Попробуйте ещё раз.');
     } finally {
@@ -275,7 +224,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
 
         {!isCameraUnavailable ? (
           <>
-            <p className="caption muted">Наведите камеру на QR-код на корпусе станции SaveFood.</p>
+            <p className="caption muted">Наведите камеру на QR-код станции.</p>
             <div className="qr-scanner-viewport" data-testid="qr-scanner-viewport">
               <video ref={videoRef} playsInline muted className="qr-scanner-video" />
               <canvas ref={canvasRef} className="hidden" />
@@ -284,7 +233,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           </>
         ) : (
           <p className="caption muted" data-testid="qr-camera-fallback-hint">
-            Камера недоступна. Сфотографируйте QR-код на корпусе станции.
+            Камера недоступна. Загрузите фото QR-кода станции.
           </p>
         )}
 

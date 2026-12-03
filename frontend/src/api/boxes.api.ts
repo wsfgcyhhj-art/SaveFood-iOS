@@ -38,5 +38,3 @@ export const boxesApi = {
     });
   },
 };
-
-export const controlSmartBox = boxesApi.controlSmartBox;

@@ -4,7 +4,6 @@ import {
   NETWORK_ERROR_KIND,
   NETWORK_TIMEOUTS,
   classifyHttpStatus,
-  isRetryableKind,
   type NetworkErrorKind,
 } from './network';
 
@@ -15,7 +14,6 @@ const REFRESH_KEY = 'savefood.refresh';
 export class ApiError extends Error {
   readonly status: number;
   readonly kind: NetworkErrorKind;
-  readonly retryable: boolean;
 
   constructor(
     message: string,
@@ -26,7 +24,6 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.kind = kind;
-    this.retryable = isRetryableKind(kind);
   }
 }
 
@@ -76,13 +73,6 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
-export function isRetryableError(error: unknown): boolean {
-  if (error instanceof ApiError) {
-    return error.retryable;
-  }
-  return false;
-}
-
 let accessToken: string | null = readStoredToken(ACCESS_KEY);
 let refreshToken: string | null = readStoredToken(REFRESH_KEY);
 let renewingPromise: Promise<void> | null = null;
@@ -103,7 +93,7 @@ export function hasSession(): boolean {
   return Boolean(readStoredToken(ACCESS_KEY));
 }
 
-export function getAccessToken(): string | null {
+function getAccessToken(): string | null {
   accessToken = readStoredToken(ACCESS_KEY);
   return accessToken;
 }
@@ -115,17 +105,18 @@ function getRefreshToken(): string | null {
 
 function extractErrorMessage(data: unknown, status: number): string {
   if (!data || typeof data !== 'object') return `Ошибка ${status}`;
-  const record = data as Record<string, unknown>;
-  if (typeof record.detail === 'string' && record.detail.trim()) return record.detail;
-  if (Array.isArray(record.detail) && record.detail.length > 0) return record.detail.map(String).join(', ');
-  const parts = Object.entries(record).map(([key, value]) => {
+  if ('detail' in data) {
+    if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+    if (Array.isArray(data.detail) && data.detail.length > 0) return data.detail.map(String).join(', ');
+  }
+  const parts = Object.entries(data).map(([key, value]) => {
     const formatted = Array.isArray(value) ? value.map(String).join(', ') : String(value);
     return `${key}: ${formatted}`;
   });
   return parts.join('; ') || `Ошибка ${status}`;
 }
 
-export interface RequestOptions {
+interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: FormData | object;
   auth?: boolean;
@@ -188,10 +179,7 @@ export async function apiRequest<T>(
     if (abortedByCaller || signal?.aborted) {
       throw new ApiError(NETWORK_ERROR_COPY.ABORTED.message, 0, NETWORK_ERROR_KIND.ABORTED);
     }
-    if (timedOut) {
-      throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
-    }
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (timedOut || (err instanceof DOMException && err.name === 'AbortError')) {
       throw new ApiError(NETWORK_ERROR_COPY.TIMEOUT.message, 408, NETWORK_ERROR_KIND.TIMEOUT);
     }
   };

@@ -6,12 +6,10 @@ function readEnvNumber(raw: string | undefined, fallback: number): number {
   return Number.isFinite(num) && num > 0 ? num : fallback;
 }
 
-const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
-
-export const PHOTO_COMPRESSION_CONFIG = {
-  maxSide: readEnvNumber(metaEnv?.VITE_PHOTO_MAX_SIDE, 896),
+const PHOTO_COMPRESSION_CONFIG = {
+  maxSide: readEnvNumber(import.meta.env?.VITE_PHOTO_MAX_SIDE, 896),
   fallbackMaxSide: 672,
-  targetMaxBytes: readEnvNumber(metaEnv?.VITE_PHOTO_TARGET_BYTES, 140 * 1024),
+  targetMaxBytes: readEnvNumber(import.meta.env?.VITE_PHOTO_TARGET_BYTES, 140 * 1024),
   initialQuality: 0.78,
   minQuality: 0.56,
   qualityStep: 0.06,
@@ -59,10 +57,15 @@ async function decodeWithHtmlImage(file: File): Promise<DecodedImage> {
   }
 }
 
-async function decodeImage(file: File): Promise<DecodedImage> {
+export async function decodeImage(file: File): Promise<DecodedImage> {
   if (typeof createImageBitmap === 'function') {
     try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        bitmap = await createImageBitmap(file);
+      }
       return {
         source: bitmap,
         width: bitmap.width,
@@ -70,17 +73,7 @@ async function decodeImage(file: File): Promise<DecodedImage> {
         cleanup: () => bitmap.close(),
       };
     } catch {
-      try {
-        const bitmap = await createImageBitmap(file);
-        return {
-          source: bitmap,
-          width: bitmap.width,
-          height: bitmap.height,
-          cleanup: () => bitmap.close(),
-        };
-      } catch {
-        // Fallback to HTMLImageElement for older WebView / Safari builds.
-      }
+      // Older WebViews can decode through an image element.
     }
   }
   return decodeWithHtmlImage(file);
@@ -101,7 +94,7 @@ function renderJpegBlob(
   if (!ctx) {
     canvas.width = 0;
     canvas.height = 0;
-    return Promise.reject(new Error('Не удалось инициализировать canvas для сжатия фото.'));
+    return Promise.reject(new Error('Не удалось сжать фото.'));
   }
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -124,11 +117,11 @@ export async function compressPhoto(file: File): Promise<File> {
   const decoded = await decodeImage(file);
   try {
     let bestBlob: Blob | null = null;
-    let currentMaxSide: number = PHOTO_COMPRESSION_CONFIG.maxSide;
-
-    for (let pass = 0; pass < 2; pass += 1) {
-      let quality: number = PHOTO_COMPRESSION_CONFIG.initialQuality;
-      while (quality >= PHOTO_COMPRESSION_CONFIG.minQuality - 1e-6) {
+    const { maxSide, fallbackMaxSide, initialQuality, minQuality, qualityStep, targetMaxBytes } =
+      PHOTO_COMPRESSION_CONFIG;
+    for (const currentMaxSide of [maxSide, fallbackMaxSide]) {
+      let quality: number = initialQuality;
+      while (quality >= minQuality - 1e-6) {
         const candidate = await renderJpegBlob(
           decoded.source,
           decoded.width,
@@ -138,13 +131,12 @@ export async function compressPhoto(file: File): Promise<File> {
         );
         if (candidate) {
           bestBlob = candidate;
-          if (candidate.size <= PHOTO_COMPRESSION_CONFIG.targetMaxBytes) {
+          if (candidate.size <= targetMaxBytes) {
             return new File([candidate], 'savefood-photo.jpg', { type: 'image/jpeg' });
           }
         }
-        quality -= PHOTO_COMPRESSION_CONFIG.qualityStep;
+        quality -= qualityStep;
       }
-      currentMaxSide = PHOTO_COMPRESSION_CONFIG.fallbackMaxSide;
     }
 
     if (!bestBlob) {

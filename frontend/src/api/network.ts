@@ -54,11 +54,3 @@ export function classifyHttpStatus(status: number): NetworkErrorKind {
   }
   return NETWORK_ERROR_KIND.VALIDATION_ERROR;
 }
-
-export function isRetryableKind(kind: NetworkErrorKind): boolean {
-  return (
-    kind === NETWORK_ERROR_KIND.OFFLINE ||
-    kind === NETWORK_ERROR_KIND.TIMEOUT ||
-    kind === NETWORK_ERROR_KIND.SERVER_ERROR
-  );
-}

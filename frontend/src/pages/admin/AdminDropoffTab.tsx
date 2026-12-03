@@ -96,7 +96,7 @@ export function AdminDropoffTab({
             <div>
               <h3>Интерактивная карта ({config?.city ?? 'город'})</h3>
               <p className="caption muted">
-                Нажмите на любую точку карты, чтобы подставить координаты lat / lng в форму.
+                Нажмите на карту, чтобы заполнить координаты.
               </p>
             </div>
             <BadgePill tone="blue" icon="map-pin">
@@ -112,7 +112,7 @@ export function AdminDropoffTab({
             zoom={12}
             points={points}
             onPick={(lat, lng) => setForm(prev => ({ ...prev, latitude: lat, longitude: lng }))}
-            onPointClick={p => loadPointToForm(p as AdminDropoffPoint)}
+            onPointClick={loadPointToForm}
           />
         </section>
 
