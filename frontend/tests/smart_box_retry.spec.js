@@ -498,3 +498,112 @@ test('Volunteer logs in from /#box/station_01 via returnHash, opens both boxes, 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+test('smart box compresses photo <=140KB and ignores late response after timeout RetryBanner at 390x844', async ({ page }) => {
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', err => pageErrors.push(err.message));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const origSetTimeout = window.setTimeout.bind(window);
+    window.setTimeout = (fn, delay, ...args) => {
+      const nextDelay = delay === 16000 ? 350 : delay;
+      return origSetTimeout(fn, nextDelay, ...args);
+    };
+  });
+
+  await page.route('**/api/v1/config/', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildConfigPayload()) }),
+  );
+  await page.route('**/api/v1/boxes/station_01/', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box_id: 'station_01',
+        name: 'Умный эко-бокс SaveFood №1 — Бишкек',
+        address: 'пр. Чуй, 155',
+        is_active: true,
+        is_full: false,
+        fill_percent: 0,
+        pending_pickups_count: 0,
+      }),
+    }),
+  );
+
+  let scanAttempt = 0;
+  let abortedFirst = false;
+  page.on('requestfailed', req => {
+    if (req.url().includes('/api/v1/boxes/station_01/scan/') && scanAttempt === 1) {
+      abortedFirst = true;
+    }
+  });
+
+  await page.route('**/api/v1/boxes/station_01/scan/', async route => {
+    scanAttempt += 1;
+    if (scanAttempt === 1) {
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      try {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            box_id: 'station_01',
+            is_edible: true,
+            ai_category: 'edible',
+            box_number: 1,
+            box_label: 'Бокс №1 — Для людей',
+            command: '1',
+            points_earned: 60,
+            ai_comment: 'Поздний ответ первого запроса.',
+          }),
+        });
+      } catch {
+        // Request already aborted by AbortController
+      }
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box_id: 'station_01',
+        is_edible: true,
+        ai_category: 'edible',
+        box_number: 1,
+        box_label: 'Бокс №1 — Для людей',
+        command: '1',
+        points_earned: 60,
+        ai_comment: 'Свежий плов, можно передать людям.',
+      }),
+    });
+  });
+
+  await page.goto('/#box/station_01');
+  await page.locator('input[type="file"]').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
+  await expect(page.getByTestId('compressed-photo-size')).toBeVisible();
+  const sizeKb = parseInt(await page.getByTestId('compressed-photo-size').innerText(), 10);
+  expect(sizeKb).toBeGreaterThan(0);
+  expect(sizeKb).toBeLessThanOrEqual(140);
+
+  await page.getByTestId('smart-box-submit').click();
+
+  await expect(page.getByTestId('retry-banner')).toBeVisible();
+  await expect(page.getByTestId('retry-banner')).toHaveAttribute('data-error-kind', 'TIMEOUT');
+
+  // Wait past the 1100ms delayed first response and confirm verdict never auto-opens.
+  await page.waitForTimeout(1300);
+  await expect(page.getByTestId('smart-box-verdict')).toHaveCount(0);
+  await expect(page.getByTestId('retry-banner')).toBeVisible();
+  expect(abortedFirst).toBe(true);
+
+  await page.getByTestId('retry-button').click();
+  await expect(page.getByTestId('smart-box-verdict')).toContainText('Открыт Бокс №1 — Для людей');
+  expect(scanAttempt).toBe(2);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

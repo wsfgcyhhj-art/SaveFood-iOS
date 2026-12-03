@@ -40,9 +40,14 @@ export function DonorCreatePage() {
   const [retryError, setRetryError] = useState<unknown>(null);
   const [lastAction, setLastAction] = useState<'analyze' | 'publish' | null>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
       requestAbortRef.current?.abort();
     };
   }, []);
@@ -50,6 +55,7 @@ export function DonorCreatePage() {
   const handlePhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
     if (!raw) return;
+    requestSeqRef.current += 1;
     requestAbortRef.current?.abort();
     setRetryError(null);
     setBusy(true);
@@ -67,9 +73,12 @@ export function DonorCreatePage() {
       showError(new Error('Добавьте фото еды.'));
       return;
     }
+    const reqSeq = ++requestSeqRef.current;
     requestAbortRef.current?.abort();
     const controller = new AbortController();
     requestAbortRef.current = controller;
+    const isStale = () =>
+      !mountedRef.current || requestSeqRef.current !== reqSeq || controller.signal.aborted;
 
     setBusy(true);
     setRetryError(null);
@@ -89,17 +98,19 @@ export function DonorCreatePage() {
     go('analyzing');
     try {
       const verdictResult = await requestsApi.analyzeFood(body, controller.signal);
-      if (controller.signal.aborted) return;
+      if (isStale()) return;
       setAnalysis(verdictResult);
       setLastAction(null);
       go('verdict');
     } catch (err) {
-      if (!isAbortError(err)) {
-        go('create');
-        setRetryError(err);
-      }
+      if (isStale() || isAbortError(err)) return;
+      controller.abort();
+      requestSeqRef.current += 1;
+      go('create');
+      setRetryError(err);
+      setBusy(false);
     } finally {
-      if (!controller.signal.aborted) {
+      if (mountedRef.current && requestSeqRef.current === reqSeq) {
         setBusy(false);
       }
     }
@@ -120,9 +131,12 @@ export function DonorCreatePage() {
       return;
     }
 
+    const reqSeq = ++requestSeqRef.current;
     requestAbortRef.current?.abort();
     const controller = new AbortController();
     requestAbortRef.current = controller;
+    const isStale = () =>
+      !mountedRef.current || requestSeqRef.current !== reqSeq || controller.signal.aborted;
 
     setBusy(true);
     setRetryError(null);
@@ -138,17 +152,19 @@ export function DonorCreatePage() {
       } else {
         await requestsApi.create(body, controller.signal);
       }
-      if (controller.signal.aborted) return;
+      if (isStale()) return;
       setLastAction(null);
       resetDraft();
       showMessage('Заявка сохранена. Статус — Создана.');
       go('tracker');
     } catch (err) {
-      if (!isAbortError(err)) {
-        setRetryError(err);
-      }
+      if (isStale() || isAbortError(err)) return;
+      controller.abort();
+      requestSeqRef.current += 1;
+      setRetryError(err);
+      setBusy(false);
     } finally {
-      if (!controller.signal.aborted) {
+      if (mountedRef.current && requestSeqRef.current === reqSeq) {
         setBusy(false);
       }
     }

@@ -90,6 +90,8 @@ export function SmartBoxScanPage() {
   previewRef.current = previewUrl;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scanAbortRef = useRef<AbortController | null>(null);
+  const scanSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const stationAbortRef = useRef<AbortController | null>(null);
 
   const loadStation = useCallback(async () => {
@@ -129,7 +131,10 @@ export function SmartBoxScanPage() {
   }, [loadStation]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      scanSeqRef.current += 1;
       scanAbortRef.current?.abort();
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     };
@@ -150,6 +155,7 @@ export function SmartBoxScanPage() {
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
     if (!raw) return;
+    scanSeqRef.current += 1;
     scanAbortRef.current?.abort();
     setBusy(true);
     try {
@@ -164,9 +170,12 @@ export function SmartBoxScanPage() {
 
   const submitScan = async (photoFile: File, desc: string) => {
     if (!boxId) return;
+    const reqSeq = ++scanSeqRef.current;
     scanAbortRef.current?.abort();
     const controller = new AbortController();
     scanAbortRef.current = controller;
+    const isStale = () =>
+      !mountedRef.current || scanSeqRef.current !== reqSeq || controller.signal.aborted;
 
     setBusy(true);
     setScanError(null);
@@ -177,7 +186,7 @@ export function SmartBoxScanPage() {
         form.set('description', desc.trim());
       }
       const scanRes = await boxesApi.scan(boxId, form, controller.signal);
-      if (controller.signal.aborted) return;
+      if (isStale()) return;
       setResult(scanRes);
       if (scanRes.ai_category === 'edible') {
         celebrate();
@@ -186,17 +195,20 @@ export function SmartBoxScanPage() {
         haptic(20);
       }
     } catch (err) {
-      if (!isAbortError(err)) {
-        setScanError(err);
-      }
+      if (isStale() || isAbortError(err)) return;
+      controller.abort();
+      scanSeqRef.current += 1;
+      setScanError(err);
+      setBusy(false);
     } finally {
-      if (!controller.signal.aborted) {
+      if (mountedRef.current && scanSeqRef.current === reqSeq) {
         setBusy(false);
       }
     }
   };
 
   const handlePresetClick = async (preset: DonorSamplePreset) => {
+    const presetSeq = ++scanSeqRef.current;
     scanAbortRef.current?.abort();
     setBusy(true);
     setScanError(null);
@@ -204,11 +216,14 @@ export function SmartBoxScanPage() {
       const res = await fetch(preset.image_url);
       if (!res.ok) throw new Error('Демо-фото недоступно.');
       const blob = await res.blob();
+      if (!mountedRef.current || scanSeqRef.current !== presetSeq) return;
       const raw = new File([blob], `${preset.key}.jpg`, { type: blob.type || 'image/jpeg' });
       const compressed = await setCompressedPhoto(raw);
+      if (!mountedRef.current || scanSeqRef.current !== presetSeq) return;
       setDescription(preset.description);
       await submitScan(compressed, preset.description);
     } catch (err) {
+      if (!mountedRef.current || scanSeqRef.current !== presetSeq) return;
       if (!isAbortError(err)) {
         setScanError(err);
       }
@@ -217,6 +232,7 @@ export function SmartBoxScanPage() {
   };
 
   const handleReset = () => {
+    scanSeqRef.current += 1;
     scanAbortRef.current?.abort();
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     if (fileInputRef.current) fileInputRef.current.value = '';
