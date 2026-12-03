@@ -68,8 +68,9 @@ for (const vp of VIEWPORTS) {
         const demoItem = cfg.demo_roles.find(d => d.role === entry.role);
         expect(demoItem, `demo_roles should include ${entry.role}`).toBeTruthy();
 
-        await page.goto('/?demo=1#auth');
+        await page.goto('/#auth');
         await expect(page.locator('[data-screen="auth"]')).toBeVisible();
+        await expect(page.getByText('Быстрый вход (Тест-роли)')).toBeVisible();
         await page.getByRole('button', { name: demoItem.label }).click();
         await expect(page.locator(`[data-screen="${entry.screen}"]`)).toBeVisible({ timeout: 10000 });
 
