@@ -511,6 +511,11 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
   cursor: pointer;
 }
 
+.qr-photo-capture:focus-within {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 3px;
+}
+
 .qr-photo-capture[aria-disabled='true'] {
   opacity: 0.65;
   pointer-events: none;
