@@ -15,7 +15,6 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, inline_serializer, OpenApiParameter
-from drf_spectacular.types import OpenApiTypes
 from apps.dropoff_points.models import DropoffPoint
 from apps.requests.models import FoodRequest
 from apps.requests.serializers import FoodRequestSerializer

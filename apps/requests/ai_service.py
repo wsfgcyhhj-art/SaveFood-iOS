@@ -224,7 +224,6 @@ def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
 
 
 def _prepare_image_for_gemini(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
-    """Compress and resize image to max 768px JPEG before sending base64 to Gemini."""
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
             img = ImageOps.exif_transpose(img)
@@ -380,9 +379,10 @@ def analyze_food_with_gemini(description: str, image_file=None, weight_kg: float
                 or fallback_reason.startswith('http_5')
                 or fallback_reason in ('http_429', 'http_404')
             ):
-                log_msg = f'[AI_TIMEOUT_FALLBACK] model={model} elapsed={elapsed_ms}ms reason={fallback_reason}'
-                print(log_msg, flush=True)
-                logger.warning(log_msg)
+                logger.warning(
+                    '[AI_TIMEOUT_FALLBACK] model=%s elapsed=%dms reason=%s',
+                    model, elapsed_ms, fallback_reason,
+                )
             return fallback_analyze_food(description, weight_kg)
 
         response.raise_for_status()

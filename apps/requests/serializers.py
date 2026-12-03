@@ -139,9 +139,10 @@ class FoodRequestSerializer(serializers.ModelSerializer):
                 weight_kg=float(values['weight_kg']),
             )
             if not result.get('is_food', True) or result.get('ai_category') == 'NOT_FOOD':
+                message = 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.'
                 raise serializers.ValidationError({
-                    'detail': 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.',
-                    'photo': result.get('ai_comment') or 'На фото не обнаружена еда. Загрузите чёткое фото продукта или блюда.',
+                    'detail': message,
+                    'photo': result.get('ai_comment') or message,
                 })
             attrs.update({
                 k: result[k]

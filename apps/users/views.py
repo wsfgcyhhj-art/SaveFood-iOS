@@ -1,5 +1,4 @@
 import secrets
-import random
 from urllib.parse import urlencode
 
 import requests

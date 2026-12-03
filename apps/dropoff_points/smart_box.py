@@ -41,7 +41,6 @@ CONTROL_ACTION_COMMANDS = {
 
 
 def get_box_redis():
-    """Return Redis client for smart-box hardware command queue."""
     return redis.Redis.from_url(
         settings.REDIS_URL,
         decode_responses=True,
@@ -51,7 +50,6 @@ def get_box_redis():
 
 
 def enqueue_box_command(box_id: str, command: str) -> None:
-    """Push a command into the FIFO Redis queue for the given station."""
     r = get_box_redis()
     key = f'box_cmd_queue:{box_id}'
     r.rpush(key, command)
@@ -59,10 +57,10 @@ def enqueue_box_command(box_id: str, command: str) -> None:
 
 
 def dequeue_box_command(box_id: str) -> str | None:
-    """Atomically pop the next command from FIFO queue (with legacy key fallback)."""
     r = get_box_redis()
     cmd = r.lpop(f'box_cmd_queue:{box_id}')
     if cmd is None:
+        # Stations may still have a pending command under the old Redis key.
         cmd = r.getdel(f'box_cmd:{box_id}')
     return cmd
 
@@ -263,9 +261,10 @@ class SmartBoxScanView(APIView):
         elapsed_s = time.monotonic() - started_at
         if elapsed_s > SCAN_MAX_DISPATCH_SECONDS:
             latency_ms = int(round(elapsed_s * 1000))
-            log_msg = f'[SMART_BOX] station={box_id} category={ai_category} cmd=SKIPPED_TIMEOUT latency={latency_ms}ms'
-            print(log_msg, flush=True)
-            logger.warning(log_msg)
+            logger.warning(
+                '[SMART_BOX] station=%s category=%s cmd=SKIPPED_TIMEOUT latency=%dms',
+                box_id, ai_category, latency_ms,
+            )
             return Response(
                 {'detail': 'Превышено время анализа фото. Повторите сканирование.'},
                 status=status.HTTP_504_GATEWAY_TIMEOUT,
@@ -304,9 +303,10 @@ class SmartBoxScanView(APIView):
                     )
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))
-        log_msg = f'[SMART_BOX] station={box_id} category={ai_category} cmd={command} latency={latency_ms}ms'
-        print(log_msg, flush=True)
-        logger.info(log_msg)
+        logger.info(
+            '[SMART_BOX] station=%s category=%s cmd=%s latency=%dms',
+            box_id, ai_category, command, latency_ms,
+        )
 
         return Response(
             {
@@ -338,9 +338,7 @@ class SmartBoxCommandView(APIView):
 
         cmd = dequeue_box_command(box_id)
         if cmd is not None:
-            log_msg = f'[SMART_BOX] station={box_id} command_dispatched={cmd}'
-            print(log_msg, flush=True)
-            logger.info(log_msg)
+            logger.info('[SMART_BOX] station=%s command_dispatched=%s', box_id, cmd)
 
         return Response({'box_id': box_id, 'command': cmd}, status=status.HTTP_200_OK)
 
@@ -386,12 +384,10 @@ class SmartBoxTelemetryView(APIView):
                 station.is_full = fill_percent >= FULL_THRESHOLD_PERCENT
                 station.save(update_fields=['fill_percent', 'is_full', 'updated_at'])
 
-        log_msg = (
-            f'[SMART_BOX] station={box_id} telemetry event={event} '
-            f'fill={station.fill_percent}% is_full={station.is_full}'
+        logger.info(
+            '[SMART_BOX] station=%s telemetry event=%s fill=%s%% is_full=%s',
+            box_id, event, station.fill_percent, station.is_full,
         )
-        print(log_msg, flush=True)
-        logger.info(log_msg)
 
         return Response(
             {
@@ -461,12 +457,10 @@ class SmartBoxControlView(APIView):
         else:
             enqueue_box_command(box_id, cmd)
 
-        log_msg = (
-            f'[SMART_BOX] station={box_id} volunteer_control={action} cmd={cmd} '
-            f'picked_up={picked_up_count} user={request.user.pk}'
+        logger.info(
+            '[SMART_BOX] station=%s volunteer_control=%s cmd=%s picked_up=%d user=%s',
+            box_id, action, cmd, picked_up_count, request.user.pk,
         )
-        print(log_msg, flush=True)
-        logger.info(log_msg)
 
         return Response(
             {

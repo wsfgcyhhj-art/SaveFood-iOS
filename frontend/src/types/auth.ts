@@ -57,7 +57,3 @@ export interface VerifyEmailPayload {
   email: string;
   code: string;
 }
-
-export interface DemoStatusResponse {
-  enabled: boolean;
-}

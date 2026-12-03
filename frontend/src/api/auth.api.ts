@@ -1,6 +1,5 @@
 import type {
   AuthTokens,
-  DemoStatusResponse,
   LoginPayload,
   RegisterPayload,
   RegisterResponse,
@@ -18,8 +17,6 @@ export const authApi = {
     apiRequest<RegisterResponse>('auth/register/', { method: 'POST', body: payload, auth: false }),
   verifyEmail: (payload: VerifyEmailPayload): Promise<{ detail: string }> =>
     apiRequest<{ detail: string }>('auth/verify-email/', { method: 'POST', body: payload, auth: false }),
-  getDemoStatus: (): Promise<DemoStatusResponse> =>
-    apiRequest<DemoStatusResponse>('auth/demo/', { auth: false }),
   demoLogin: (role: UserRole): Promise<AuthTokens & { role: UserRole }> =>
     apiRequest<AuthTokens & { role: UserRole }>('auth/demo/', {
       method: 'POST',

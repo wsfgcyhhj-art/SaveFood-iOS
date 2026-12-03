@@ -196,7 +196,6 @@ for (const viewport of [
       const context = await browser.newContext({
         viewport: { width: viewport.width, height: viewport.height },
         permissions: ['geolocation'],
-        geolocation: { latitude: 42.8762, longitude: 74.5903 },
       });
       const page = await context.newPage();
       const errors = [];
@@ -263,10 +262,11 @@ for (const viewport of [
         await page.getByRole('button', { name: 'Подтвердить забор' }).click();
         await expect(page.getByTestId('delivery-antifraud-card')).toBeVisible();
 
-        // Select the demo point at 42.8762, 74.5903 matching our spoofed geolocation
-        const pointOption = page.locator('#dropoff-point option').filter({ hasText: 'Демо-столовая · Чуй' }).first();
-        const pointVal = await pointOption.getAttribute('value');
-        if (pointVal) await page.locator('#dropoff-point').selectOption(pointVal);
+        const pointId = await page.getByLabel('Профильная точка приёма').inputValue();
+        const pointResponse = await page.request.get(`/api/v1/dropoff-points/${pointId}/`);
+        expect(pointResponse.ok()).toBe(true);
+        const point = await pointResponse.json();
+        await context.setGeolocation({ latitude: Number(point.latitude), longitude: Number(point.longitude) });
 
         await page.locator('#delivery-photo').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
         await expect(page.getByTestId('delivery-photo-preview')).toBeVisible();

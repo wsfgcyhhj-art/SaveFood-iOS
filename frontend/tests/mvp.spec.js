@@ -23,7 +23,8 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       const recycle = scenario === 'recycling';
       await donor.goto('/#create');
       const title = `E2E ${scenario} ${Date.now()}`;
-      await donor.getByLabel('Фото еды', { exact: true }).setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
+      const photo = recycle ? 'demo-produce.jpg' : 'plov.jpg';
+      await donor.getByLabel('Фото еды', { exact: true }).setInputFiles(path.resolve(__dirname, '../assets', photo));
       await donor.getByLabel('Название еды', { exact: true }).fill(title);
       await donor.getByLabel('Описание и состав').fill(recycle ? 'Овощные очистки для компоста, не для людей' : 'Свежий плов с рисом и морковью');
       await donor.getByLabel('Вес, кг').fill('3.5');
@@ -62,7 +63,11 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       await volunteer.getByLabel('Категория после осмотра').selectOption(scenario === 'edible' ? 'EDIBLE' : 'RECYCLING');
       await volunteer.getByRole('button', { name: 'Подтвердить забор' }).click();
       await expect(volunteer.getByRole('heading', { name: 'Доставка', exact: true })).toBeVisible();
-      await expect(volunteer.getByLabel('Профильная точка приёма')).toContainText('Демо-');
+      const pointId = await volunteer.getByLabel('Профильная точка приёма').inputValue();
+      const pointResponse = await volunteer.request.get(`/api/v1/dropoff-points/${pointId}/`);
+      expect(pointResponse.ok()).toBe(true);
+      const point = await pointResponse.json();
+      expect(point.type).toBe(scenario === 'edible' ? 'EDIBLE' : 'RECYCLING');
       const delivered = volunteer.waitForResponse(r => r.url().endsWith(`/requests/${food.id}/deliver/`) && r.request().method() === 'PATCH');
       await volunteer.getByRole('button', { name: 'Завершить доставку', exact: true }).click();
       expect((await delivered).status()).toBe(200);

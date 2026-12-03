@@ -123,8 +123,8 @@ export function FarmerCabinetPage() {
     return <Skeleton />;
   }
 
-  const fractionDict = config?.dictionaries.fractions ?? ({} as Record<FractionKey, string>);
-  const fractionEntries = Object.entries(fractionDict) as [FractionKey, string][];
+  const fractionDict = config?.dictionaries.fractions;
+  const fractionEntries = Object.entries(fractionDict ?? {}) as [FractionKey, string][];
   const speedKmh = config?.impact_rates.avg_speed_kmh ?? 15;
 
   const myPoint = points.find(p => p.id === farmer?.point_id) ?? null;
@@ -299,7 +299,7 @@ export function FarmerCabinetPage() {
                         >
                           {availableFracs.map(k => (
                             <option key={k} value={k}>
-                              {fractionDict[k] || k}
+                              {fractionDict?.[k] || k}
                             </option>
                           ))}
                         </select>

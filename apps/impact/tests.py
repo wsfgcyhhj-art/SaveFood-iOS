@@ -9,7 +9,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 from apps.requests.models import FoodRequest
-from apps.rewards.models import Reward, UserReward
+from apps.rewards.models import Reward
 from apps.dropoff_points.models import DropoffPoint
 from .models import Badge, UserBadge, BusinessProfile, FarmerProfile, FarmerReceipt, NotificationLog, POSSync
 from .services import seed_badges, new_pos_key, notify

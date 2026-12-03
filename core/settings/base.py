@@ -216,6 +216,22 @@ EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'savefood_console': {'class': 'logging.StreamHandler'},
+    },
+    'loggers': {
+        'apps.dropoff_points.smart_box': {
+            'handlers': ['savefood_console'], 'level': 'INFO', 'propagate': False,
+        },
+        'apps.requests.ai_service': {
+            'handlers': ['savefood_console'], 'level': 'WARNING', 'propagate': False,
+        },
+    },
+}
+
 CELERY_BROKER_URL = config('CELERY_BROKER_URL', default='redis://redis:6379/0')
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_ACCEPT_CONTENT = ['json']
