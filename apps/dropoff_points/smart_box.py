@@ -99,13 +99,12 @@ def _resolve_station(box_id: str) -> DropoffPoint:
 
 def _resolve_smart_box_donor(user):
     if user is not None and getattr(user, 'is_authenticated', False):
-        return user, True
-    donor = (
+        return user
+    return (
         User.objects.filter(email='donor@demo.savefood.test', is_active=True).first()
         or User.objects.filter(role='donor', is_active=True).order_by('id').first()
         or User.objects.filter(is_active=True).order_by('id').first()
     )
-    return donor, False
 
 
 class SmartBoxStationOutputSerializer(serializers.Serializer):
@@ -188,7 +187,7 @@ class SmartBoxDetailView(APIView):
 
         pending_pickups_count = FoodRequest.objects.filter(
             dropoff_point=station,
-            status__in=[FoodRequestStatus.READY_FOR_PICKUP, FoodRequestStatus.CREATED],
+            status=FoodRequestStatus.READY_FOR_PICKUP,
         ).count()
 
         return Response(
@@ -264,7 +263,7 @@ class SmartBoxScanView(APIView):
             enqueue_box_command(box_id, command)
 
         if is_food:
-            donor, award_now = _resolve_smart_box_donor(getattr(request, 'user', None))
+            donor = _resolve_smart_box_donor(getattr(request, 'user', None))
             if donor is not None:
                 try:
                     photo.seek(0)
@@ -286,14 +285,11 @@ class SmartBoxScanView(APIView):
                         safe_window_hours=int(ai_result.get('safe_window_hours') or 6),
                         estimated_portions=int(ai_result.get('estimated_portions') or 0),
                         points_reward=points_earned,
-                        points_awarded=award_now,
                         contact_phone=getattr(donor, 'phone', '') or '',
                         latitude=station.latitude,
                         longitude=station.longitude,
                         address=station.address,
                     )
-                    if award_now and points_earned > 0:
-                        User.objects.filter(pk=donor.pk).update(points_balance=F('points_balance') + points_earned)
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))
         log_msg = f'[SMART_BOX] station={box_id} category={ai_category} cmd={command} latency={latency_ms}ms'
@@ -432,7 +428,7 @@ class SmartBoxControlView(APIView):
                     .select_related('donor')
                     .filter(
                         dropoff_point=station,
-                        status__in=[FoodRequestStatus.READY_FOR_PICKUP, FoodRequestStatus.CREATED],
+                        status=FoodRequestStatus.READY_FOR_PICKUP,
                     )
                 )
                 for food_req in active_requests:
@@ -449,8 +445,9 @@ class SmartBoxControlView(APIView):
                         update_fields=['status', 'volunteer', 'picked_up_at', 'points_awarded', 'updated_at']
                     )
                 picked_up_count = len(active_requests)
-
-        enqueue_box_command(box_id, cmd)
+                enqueue_box_command(box_id, cmd)
+        else:
+            enqueue_box_command(box_id, cmd)
 
         log_msg = (
             f'[SMART_BOX] station={box_id} volunteer_control={action} cmd={cmd} '

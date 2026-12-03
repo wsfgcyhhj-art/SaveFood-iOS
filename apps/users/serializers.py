@@ -7,6 +7,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 User = get_user_model()
 PHONE_ALLOWED_RE = re.compile(r'^[+\d\s\-()]+$')
 PUBLIC_REGISTER_ROLES = (User.Role.DONOR, User.Role.VOLUNTEER)
+PUBLIC_REGISTER_ROLE_CHOICES = [(role.value, role.label) for role in PUBLIC_REGISTER_ROLES]
 
 
 class EmptySerializer(serializers.Serializer):
@@ -22,7 +23,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     password2 = serializers.CharField(write_only=True, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     role = serializers.ChoiceField(
-        choices=[(User.Role.DONOR, 'Отправитель'), (User.Role.VOLUNTEER, 'Волонтёр')],
+        choices=PUBLIC_REGISTER_ROLE_CHOICES,
         required=False,
         default=User.Role.DONOR,
     )

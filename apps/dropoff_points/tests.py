@@ -170,7 +170,7 @@ class SmartBoxTests(APITestCase):
         self.donor.refresh_from_db()
         self.assertEqual(self.donor.points_balance, 100)
 
-    def test_scan_edible_authenticated_awards_points(self):
+    def test_scan_edible_authenticated_defers_points_until_pickup(self):
         auth_user = User.objects.create_user(
             email='auth_donor@example.test',
             full_name='Авторизованный донор',
@@ -200,9 +200,10 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data['command'], '1')
         auth_user.refresh_from_db()
-        self.assertEqual(auth_user.points_balance, 70)
+        self.assertEqual(auth_user.points_balance, 10)
         req = FoodRequest.objects.get(dropoff_point=self.station, donor=auth_user)
-        self.assertTrue(req.points_awarded)
+        self.assertFalse(req.points_awarded)
+        self.assertEqual(req.points_reward, 60)
 
     def test_scan_recycling_sets_command_2(self):
         with patch(
@@ -476,12 +477,12 @@ class SmartBoxTests(APITestCase):
         req_created = FoodRequest.objects.create(
             donor=self.donor,
             dropoff_point=self.station,
-            description='Создана с баллами',
+            description='Продукт ещё не положили',
             latitude=self.station.latitude,
             longitude=self.station.longitude,
             address=self.station.address,
             points_reward=40,
-            points_awarded=True,
+            points_awarded=False,
             status=FoodRequestStatus.CREATED,
         )
         req_delivered = FoodRequest.objects.create(
@@ -505,7 +506,7 @@ class SmartBoxTests(APITestCase):
         self.client.force_authenticate(volunteer)
 
         detail_before = self.client.get('/api/v1/boxes/station_01/')
-        self.assertEqual(detail_before.data['pending_pickups_count'], 2)
+        self.assertEqual(detail_before.data['pending_pickups_count'], 1)
 
         res = self.client.post(
             '/api/v1/boxes/station_01/control/',
@@ -519,7 +520,7 @@ class SmartBoxTests(APITestCase):
                 'box_id': 'station_01',
                 'action': 'close_and_reset',
                 'command': 'C',
-                'picked_up_count': 2,
+                'picked_up_count': 1,
                 'station_is_full': False,
                 'fill_percent': 0,
             },
@@ -540,9 +541,10 @@ class SmartBoxTests(APITestCase):
         self.assertIsNotNone(req_ready.picked_up_at)
         self.assertTrue(req_ready.points_awarded)
 
-        self.assertEqual(req_created.status, FoodRequestStatus.PICKED_UP)
-        self.assertEqual(req_created.volunteer_id, volunteer.id)
-        self.assertIsNotNone(req_created.picked_up_at)
+        self.assertEqual(req_created.status, FoodRequestStatus.CREATED)
+        self.assertIsNone(req_created.volunteer_id)
+        self.assertIsNone(req_created.picked_up_at)
+        self.assertFalse(req_created.points_awarded)
 
         self.assertEqual(req_delivered.status, FoodRequestStatus.DELIVERED)
         self.assertEqual(self.donor.points_balance, 160)
