@@ -1,4 +1,4 @@
-const CACHE = 'savefood-shell-v6';
+const CACHE = 'savefood-shell-v8';
 const SHELL = [
   '/offline.html',
   '/manifest.webmanifest',

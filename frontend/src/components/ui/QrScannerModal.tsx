@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import jsQR from 'jsqr';
 import { useRouter } from '../../context/RouterContext';
 import { Button } from './Button';
@@ -8,6 +15,8 @@ export interface QrScannerModalProps {
   open: boolean;
   onClose: () => void;
 }
+
+const MAX_QR_PHOTO_BYTES = 20 * 1024 * 1024;
 
 export function extractBoxIdFromQr(rawText: string): string | null {
   const trimmed = rawText.trim();
@@ -25,35 +34,131 @@ export function extractBoxIdFromQr(rawText: string): string | null {
   return null;
 }
 
+interface DecodedSource {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}
+
+async function decodeImageSource(file: File): Promise<DecodedSource> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      try {
+        const bitmap = await createImageBitmap(file);
+        return {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          cleanup: () => bitmap.close(),
+        };
+      } catch {
+        // Fallback to HTMLImageElement for older WebView builds.
+      }
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Не удалось прочитать изображение.'));
+      el.src = objectUrl;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+}
+
+function tryDecodeOnCanvas(
+  source: CanvasImageSource,
+  srcWidth: number,
+  srcHeight: number,
+  maxSide: number,
+): string | null {
+  if (srcWidth <= 0 || srcHeight <= 0) return null;
+  const scale = Math.min(1, maxSide / Math.max(srcWidth, srcHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(srcWidth * scale));
+  canvas.height = Math.max(1, Math.round(srcHeight * scale));
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
+      inversionAttempts: 'attemptBoth',
+    });
+    return decoded?.data ?? null;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+async function decodeQrFromImageFile(file: File): Promise<string | null> {
+  const decoded = await decodeImageSource(file);
+  try {
+    const firstPass = tryDecodeOnCanvas(decoded.source, decoded.width, decoded.height, 1200);
+    if (firstPass) return firstPass;
+    if (Math.max(decoded.width, decoded.height) > 800) {
+      return tryDecodeOnCanvas(decoded.source, decoded.width, decoded.height, 800);
+    }
+    return null;
+  } finally {
+    decoded.cleanup();
+  }
+}
+
 export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
   const { go } = useRouter();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [manualCode, setManualCode] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [decodingPhoto, setDecodingPhoto] = useState(false);
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
 
     let cancelled = false;
     setCameraError('');
-
-    const stopCamera = () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
-    };
 
     const scanFrame = () => {
       if (cancelled) return;
@@ -67,7 +172,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-            inversionAttempts: 'dontInvert',
+            inversionAttempts: 'attemptBoth',
           });
           if (decoded?.data) {
             const boxId = extractBoxIdFromQr(decoded.data);
@@ -84,7 +189,9 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     };
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Камера недоступна в этом браузере. Введите код станции вручную ниже.');
+      setCameraError(
+        'Камера недоступна в этом браузере. Нажмите «Сфотографировать QR» или введите код станции вручную ниже.',
+      );
       return stopCamera;
     }
 
@@ -104,7 +211,9 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
       })
       .catch(() => {
         if (!cancelled) {
-          setCameraError('Нет доступа к камере. Введите код станции вручную ниже.');
+          setCameraError(
+            'Нет доступа к камере. Нажмите «Сфотографировать QR» или введите код станции вручную ниже.',
+          );
         }
       });
 
@@ -112,9 +221,42 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
       cancelled = true;
       stopCamera();
     };
-  }, [open, go, onClose]);
+  }, [open, go, onClose, stopCamera]);
 
   if (!open) return null;
+
+  const handlePhotoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size <= 0 || file.size > MAX_QR_PHOTO_BYTES) {
+      setCameraError('Выберите изображение размером до 20 МБ.');
+      return;
+    }
+
+    setDecodingPhoto(true);
+    setCameraError('');
+    try {
+      const rawQr = await decodeQrFromImageFile(file);
+      const boxId = rawQr ? extractBoxIdFromQr(rawQr) : null;
+      if (boxId) {
+        stopCamera();
+        onClose();
+        go('box', boxId);
+        return;
+      }
+      setCameraError(
+        'QR-код станции на фото не найден. Сделайте фото ближе или введите код вручную (например, station_01).',
+      );
+    } catch {
+      setCameraError(
+        'Не удалось обработать фото. Попробуйте ещё раз или введите код станции вручную (например, station_01).',
+      );
+    } finally {
+      setDecodingPhoto(false);
+    }
+  };
 
   const handleManualSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -123,6 +265,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
       setCameraError('Укажите корректный код станции (например, station_01).');
       return;
     }
+    stopCamera();
     onClose();
     go('box', boxId);
   };
@@ -147,7 +290,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
 
         <h2 id="qr-scanner-title">Сканировать QR эко-бокса</h2>
         <p className="caption muted">
-          Наведите камеру на QR-код на корпусе станции SaveFood или введите код вручную.
+          Наведите камеру на QR-код на корпусе станции SaveFood или сфотографируйте его.
         </p>
 
         <div className="qr-scanner-viewport">
@@ -161,6 +304,27 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
             {cameraError}
           </p>
         )}
+
+        <label
+          className="button secondary qr-photo-capture"
+          data-testid="qr-photo-btn"
+          aria-disabled={decodingPhoto}
+        >
+          <Icon name={decodingPhoto ? 'loader-circle' : 'camera'} size={decodingPhoto ? 'spinner' : 'small'} />
+          <span>{decodingPhoto ? 'Распознаём QR…' : 'Сфотографировать QR'}</span>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            data-testid="qr-photo-input"
+            disabled={decodingPhoto}
+            onChange={e => {
+              void handlePhotoFileChange(e);
+            }}
+          />
+        </label>
 
         <form className="row gap8" onSubmit={handleManualSubmit}>
           <input
