@@ -4,11 +4,9 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type FormEvent,
 } from 'react';
 import jsQR from 'jsqr';
 import { useRouter } from '../../context/RouterContext';
-import { Button } from './Button';
 import { Icon } from './Icon';
 
 export interface QrScannerModalProps {
@@ -136,9 +134,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [manualCode, setManualCode] = useState('');
   const [liveCameraState, setLiveCameraState] = useState<LiveCameraState>('loading');
   const [scanError, setScanError] = useState('');
   const [decodingPhoto, setDecodingPhoto] = useState(false);
@@ -247,28 +243,12 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
         go('box', boxId);
         return;
       }
-      setScanError(
-        'QR-код станции на фото не найден. Сделайте фото ближе или введите код вручную (например, station_01).',
-      );
+      setScanError('QR-код станции на фото не найден. Сделайте фото ближе.');
     } catch {
-      setScanError(
-        'Не удалось обработать фото. Попробуйте ещё раз или введите код станции вручную (например, station_01).',
-      );
+      setScanError('Не удалось обработать фото. Попробуйте ещё раз.');
     } finally {
       setDecodingPhoto(false);
     }
-  };
-
-  const handleManualSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const boxId = extractBoxIdFromQr(manualCode);
-    if (!boxId) {
-      setScanError('Укажите корректный код станции (например, station_01).');
-      return;
-    }
-    stopCamera();
-    onClose();
-    go('box', boxId);
   };
 
   const isCameraUnavailable = liveCameraState === 'unavailable';
@@ -292,19 +272,19 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
         </button>
 
         <h2 id="qr-scanner-title">Сканировать QR эко-бокса</h2>
-        <p className="caption muted">
-          Наведите камеру на QR-код на корпусе станции SaveFood или сфотографируйте его.
-        </p>
 
         {!isCameraUnavailable ? (
-          <div className="qr-scanner-viewport" data-testid="qr-scanner-viewport">
-            <video ref={videoRef} playsInline muted className="qr-scanner-video" />
-            <canvas ref={canvasRef} className="hidden" />
-            <div className="qr-scanner-frame" aria-hidden="true" />
-          </div>
+          <>
+            <p className="caption muted">Наведите камеру на QR-код на корпусе станции SaveFood.</p>
+            <div className="qr-scanner-viewport" data-testid="qr-scanner-viewport">
+              <video ref={videoRef} playsInline muted className="qr-scanner-video" />
+              <canvas ref={canvasRef} className="hidden" />
+              <div className="qr-scanner-frame" aria-hidden="true" />
+            </div>
+          </>
         ) : (
           <p className="caption muted" data-testid="qr-camera-fallback-hint">
-            Живой видеопоток недоступен в этом режиме — сфотографируйте QR-код на корпусе станции или введите код вручную.
+            Камера недоступна. Сфотографируйте QR-код на корпусе станции.
           </p>
         )}
 
@@ -322,7 +302,6 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           <Icon name={decodingPhoto ? 'loader-circle' : 'camera'} size={decodingPhoto ? 'spinner' : 'small'} />
           <span>{decodingPhoto ? 'Распознаём QR…' : 'Сфотографировать QR'}</span>
           <input
-            ref={photoInputRef}
             type="file"
             accept="image/*"
             capture="environment"
@@ -334,21 +313,6 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
             }}
           />
         </label>
-
-        <form className="row gap8" onSubmit={handleManualSubmit}>
-          <input
-            className="input fill"
-            name="station_code"
-            aria-label="Код станции"
-            placeholder="Код станции (например, station_01)"
-            value={manualCode}
-            onChange={e => setManualCode(e.target.value)}
-            data-testid="qr-manual-input"
-          />
-          <Button type="submit" variant="primary" data-testid="qr-manual-submit">
-            Открыть
-          </Button>
-        </form>
       </div>
     </div>
   );

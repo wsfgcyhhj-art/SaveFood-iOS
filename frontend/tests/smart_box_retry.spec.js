@@ -264,7 +264,7 @@ test('DonorCreatePage keeps photo on network failure and succeeds on Retry', asy
   expect(analyzeAttempt).toBe(2);
 });
 
-test('QrScannerModal opens from header, navigates to /#box/station_01 on manual code, and exposes station QR download', async ({ page }) => {
+test('QrScannerModal opens from header, decodes the station QR photo, and exposes station QR download', async ({ page }) => {
   await page.route('**/api/v1/config/', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildConfigPayload()) }),
   );
@@ -300,8 +300,11 @@ test('QrScannerModal opens from header, navigates to /#box/station_01 on manual 
   await page.goto('/#home');
   await page.getByTestId('header-qr-scan-btn').click();
   await expect(page.getByTestId('qr-scanner-modal')).toBeVisible();
-  await page.getByTestId('qr-manual-input').fill('station_01');
-  await page.getByTestId('qr-manual-submit').click();
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByText('Сфотографировать QR', { exact: true }).click(),
+  ]);
+  await fileChooser.setFiles(path.resolve(__dirname, '../public/downloads/station_01-qr.png'));
 
   await expect(page).toHaveURL(/#box\/station_01/);
   await expect(page.getByTestId('smart-box-station-card')).toContainText('Умный эко-бокс SaveFood №1 — Бишкек');
@@ -370,7 +373,7 @@ test('QrScannerModal works in Capacitor/standalone mode at 390x844 and decodes s
   await expect(page.getByTestId('qr-scanner-viewport')).toHaveCount(0);
   await expect(page.getByTestId('qr-camera-fallback-hint')).toBeVisible();
   await expect(page.getByTestId('qr-photo-btn')).toHaveClass(/\bprimary\b/);
-  await expect(page.getByTestId('qr-manual-input')).toBeVisible();
+  await expect(page.getByTestId('qr-photo-input')).toHaveAttribute('capture', 'environment');
 
   await page.getByTestId('qr-photo-input').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
   await expect(page.getByTestId('qr-scanner-modal').getByRole('alert')).toContainText('QR-код станции на фото не найден');
