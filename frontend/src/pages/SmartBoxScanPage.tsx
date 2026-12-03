@@ -12,9 +12,26 @@ import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
 import { isDemoModeRequested, useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
-import type { DonorSamplePreset, SmartBoxScanResult, SmartBoxStation } from '../types';
+import type {
+  DonorSamplePreset,
+  SmartBoxControlAction,
+  SmartBoxControlResult,
+  SmartBoxScanResult,
+  SmartBoxStation,
+} from '../types';
+import { USER_ROLE } from '../types';
 import { celebrate, haptic } from '../utils/format';
 import { compressPhoto, formatFileSize, validateImageFile } from '../utils/media';
+
+const CONTROL_LABELS: Record<SmartBoxControlAction, string> = {
+  open_both: 'Команда «Открыть оба бокса (№1 и №2)» отправлена на станцию.',
+  close_both: 'Команда «Закрыть оба бокса» отправлена на станцию.',
+  open_1: 'Команда «Открыть бокс №1» отправлена на станцию.',
+  close_1: 'Команда «Закрыть бокс №1» отправлена на станцию.',
+  open_2: 'Команда «Открыть бокс №2» отправлена на станцию.',
+  close_2: 'Команда «Закрыть бокс №2» отправлена на станцию.',
+  close_and_reset: 'Оба бокса закрыты, станция сброшена.',
+};
 
 export function SmartBoxScanPage() {
   const { id, go, setReturnHash } = useRouter();
@@ -33,6 +50,41 @@ export function SmartBoxScanPage() {
   const [result, setResult] = useState<SmartBoxScanResult | null>(null);
   const [scanError, setScanError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+
+  const isStationOperator = Boolean(
+    user &&
+      (user.is_staff ||
+        user.role === USER_ROLE.VOLUNTEER ||
+        user.role === USER_ROLE.MANAGER ||
+        user.role === USER_ROLE.ADMIN),
+  );
+  const canControlStation = Boolean(
+    user &&
+      (user.is_staff ||
+        user.role === USER_ROLE.MANAGER ||
+        user.role === USER_ROLE.ADMIN ||
+        (user.role === USER_ROLE.VOLUNTEER && user.is_verified)),
+  );
+  const [panelMode, setPanelMode] = useState<'volunteer' | 'donor'>(() =>
+    isStationOperator ? 'volunteer' : 'donor',
+  );
+  const [controlBusy, setControlBusy] = useState<SmartBoxControlAction | null>(null);
+  const [controlResult, setControlResult] = useState<SmartBoxControlResult | null>(null);
+  const [controlFeedback, setControlFeedback] = useState('');
+
+  useEffect(() => {
+    if (isStationOperator) {
+      setPanelMode('volunteer');
+    } else {
+      setPanelMode('donor');
+    }
+  }, [isStationOperator]);
+
+  useEffect(() => {
+    if (!user && boxId) {
+      setReturnHash(`box/${boxId}`);
+    }
+  }, [user, boxId, setReturnHash]);
 
   const previewRef = useRef(previewUrl);
   previewRef.current = previewUrl;
@@ -176,6 +228,39 @@ export function SmartBoxScanPage() {
     setBusy(false);
   };
 
+  const handleControl = async (action: SmartBoxControlAction) => {
+    if (!station || controlBusy !== null) return;
+    setControlBusy(action);
+    try {
+      const res = await boxesApi.controlSmartBox(station.box_id, action);
+      setControlResult(res);
+      if (action === 'close_and_reset') {
+        setStation(prev =>
+          prev
+            ? {
+                ...prev,
+                is_full: res.station_is_full,
+                fill_percent: res.fill_percent,
+                pending_pickups_count: 0,
+              }
+            : prev,
+        );
+        const msg = `Забрано заявок: ${res.picked_up_count}. Бокс свободен (${res.fill_percent}%).`;
+        setControlFeedback(msg);
+        showMessage(msg);
+      } else {
+        const msg = `${CONTROL_LABELS[action]} (Команда #${res.command})`;
+        setControlFeedback(msg);
+        showMessage(msg);
+      }
+      haptic(20);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setControlBusy(null);
+    }
+  };
+
   if (stationLoading) {
     return <Skeleton />;
   }
@@ -225,10 +310,13 @@ export function SmartBoxScanPage() {
 
   const presets = isDemoModeRequested() ? (config?.dictionaries.donor_sample_presets ?? []) : [];
   const stationInactive = !station.is_active;
+  const showVolunteerPanel = isStationOperator && panelMode === 'volunteer';
+  const showDonorScanner = !isStationOperator || panelMode === 'donor';
+  const pendingPickups = station.pending_pickups_count ?? 0;
 
   return (
     <div className="shell">
-      <article className="screen" data-screen="smart-box" aria-busy={busy}>
+      <article className="screen" data-screen="smart-box" aria-busy={busy || controlBusy !== null}>
         <ScreenHeader
           title="Умный эко-бокс"
           subtitle={`Станция ${station.box_id}`}
@@ -266,18 +354,168 @@ export function SmartBoxScanPage() {
           {!user && (
             <section className="card smart-box-auth-hint" data-testid="smart-box-auth-hint">
               <div className="row between wrap gap8">
-                <span className="caption">Войдите, чтобы получить баллы за сдачу</span>
+                <span className="caption">Войдите, чтобы управлять станцией или получить баллы</span>
                 <Button
                   variant="compact"
                   icon="user"
+                  data-testid="smart-box-volunteer-login"
                   onClick={() => {
                     setReturnHash(`box/${station.box_id}`);
                     go('auth');
                   }}
                 >
-                  Войти
+                  Войти как волонтёр
                 </Button>
               </div>
+            </section>
+          )}
+
+          {isStationOperator && (
+            <div className="tabs" role="tablist" aria-label="Режим работы со станцией">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelMode === 'volunteer'}
+                className={`tab ${panelMode === 'volunteer' ? 'active' : ''}`}
+                data-testid="smart-box-tab-volunteer"
+                onClick={() => setPanelMode('volunteer')}
+              >
+                Пульт волонтёра
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelMode === 'donor'}
+                className={`tab ${panelMode === 'donor' ? 'active' : ''}`}
+                data-testid="smart-box-tab-donor"
+                onClick={() => setPanelMode('donor')}
+              >
+                Сдать еду как донор
+              </button>
+            </div>
+          )}
+
+          {showVolunteerPanel && (
+            <section className="card volunteer-box-panel" data-testid="volunteer-box-panel">
+              <div className="row between wrap gap8">
+                <span className="eyebrow">ПУЛЬТ ВОЛОНТЁРА СТАНЦИИ</span>
+                <BadgePill
+                  tone={station.is_full ? 'red' : 'green'}
+                  icon={station.is_full ? 'package' : 'check-check'}
+                >
+                  {station.is_full ? 'Заполнен' : 'Свободен'}
+                </BadgePill>
+              </div>
+
+              <div className="volunteer-box-metrics" data-testid="volunteer-box-status">
+                <div className="volunteer-box-metric">
+                  <span className="caption muted">Заполнено</span>
+                  <strong>{station.fill_percent}%</strong>
+                </div>
+                <div className="volunteer-box-metric">
+                  <span className="caption muted">Статус</span>
+                  <strong>{station.is_full ? 'Заполнен' : 'Свободен'}</strong>
+                </div>
+                <div className="volunteer-box-metric">
+                  <span className="caption muted">К забору</span>
+                  <strong>{pendingPickups}</strong>
+                </div>
+              </div>
+
+              {!canControlStation && (
+                <div className="verdict-alert verdict-alert--warning" role="alert">
+                  <Icon name="shield-check" />
+                  <div>
+                    <strong>Требуется верификация волонтёра.</strong> Управление отсеками доступно после подтверждения организацией.
+                  </div>
+                </div>
+              )}
+
+              <Button
+                variant="primary"
+                icon={controlBusy === 'open_both' ? 'loader-circle' : 'package'}
+                iconSize={controlBusy === 'open_both' ? 'spinner' : ''}
+                loading={controlBusy === 'open_both'}
+                disabled={!canControlStation || stationInactive || controlBusy !== null}
+                data-testid="box-ctrl-open-both"
+                onClick={() => {
+                  void handleControl('open_both');
+                }}
+              >
+                Открыть сразу оба бокса (№1 и №2)
+              </Button>
+
+              <div className="volunteer-box-grid">
+                <Button
+                  variant="secondary"
+                  loading={controlBusy === 'open_1'}
+                  disabled={!canControlStation || stationInactive || controlBusy !== null}
+                  data-testid="box-ctrl-open-1"
+                  onClick={() => {
+                    void handleControl('open_1');
+                  }}
+                >
+                  Открыть №1
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={controlBusy === 'close_1'}
+                  disabled={!canControlStation || stationInactive || controlBusy !== null}
+                  data-testid="box-ctrl-close-1"
+                  onClick={() => {
+                    void handleControl('close_1');
+                  }}
+                >
+                  Закрыть №1
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={controlBusy === 'open_2'}
+                  disabled={!canControlStation || stationInactive || controlBusy !== null}
+                  data-testid="box-ctrl-open-2"
+                  onClick={() => {
+                    void handleControl('open_2');
+                  }}
+                >
+                  Открыть №2
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={controlBusy === 'close_2'}
+                  disabled={!canControlStation || stationInactive || controlBusy !== null}
+                  data-testid="box-ctrl-close-2"
+                  onClick={() => {
+                    void handleControl('close_2');
+                  }}
+                >
+                  Закрыть №2
+                </Button>
+              </div>
+
+              <Button
+                variant="secondary"
+                icon={controlBusy === 'close_and_reset' ? 'loader-circle' : 'check-check'}
+                iconSize={controlBusy === 'close_and_reset' ? 'spinner' : ''}
+                loading={controlBusy === 'close_and_reset'}
+                disabled={!canControlStation || stationInactive || controlBusy !== null}
+                data-testid="box-ctrl-close-reset"
+                onClick={() => {
+                  void handleControl('close_and_reset');
+                }}
+              >
+                Забрал еду — Закрыть оба и сбросить бокс
+              </Button>
+
+              {controlFeedback && (
+                <div className="volunteer-box-feedback" role="status" data-testid="volunteer-box-feedback">
+                  <strong>{controlFeedback}</strong>
+                  {controlResult?.action === 'close_and_reset' && (
+                    <div className="caption">
+                      Статус станции: {controlResult.station_is_full ? 'Заполнен' : 'Свободен'} ({controlResult.fill_percent}%)
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 
@@ -290,7 +528,7 @@ export function SmartBoxScanPage() {
             </div>
           )}
 
-          {station.is_full && station.is_active && (
+          {showDonorScanner && station.is_full && station.is_active && (
             <div className="verdict-alert verdict-alert--warning smart-box-full-alert" role="status" data-testid="smart-box-full-warning">
               <Icon name="package" />
               <div>
@@ -299,7 +537,7 @@ export function SmartBoxScanPage() {
             </div>
           )}
 
-          {scanError !== null && (
+          {showDonorScanner && scanError !== null && (
             <RetryBanner
               error={scanError}
               busy={busy}
@@ -309,7 +547,7 @@ export function SmartBoxScanPage() {
             />
           )}
 
-          {result && (
+          {showDonorScanner && result && (
             <section
               className={`smart-box-verdict smart-box-verdict--${result.ai_category}`}
               data-testid="smart-box-verdict"
@@ -358,7 +596,7 @@ export function SmartBoxScanPage() {
             </section>
           )}
 
-          {!result && (
+          {showDonorScanner && !result && (
             <>
               <div className="photo-wrap">
                 {previewUrl ? (
@@ -455,7 +693,7 @@ export function SmartBoxScanPage() {
           )}
         </div>
 
-        {!result && (
+        {showDonorScanner && !result && (
           <footer className="screen-footer">
             <Button
               icon={busy ? 'loader-circle' : 'sparkles'}

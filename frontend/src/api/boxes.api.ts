@@ -1,4 +1,9 @@
-import type { SmartBoxScanResult, SmartBoxStation } from '../types';
+import type {
+  SmartBoxControlAction,
+  SmartBoxControlResult,
+  SmartBoxScanResult,
+  SmartBoxStation,
+} from '../types';
 import { apiRequest, hasSession } from './client';
 import { NETWORK_TIMEOUTS } from './network';
 
@@ -19,4 +24,19 @@ export const boxesApi = {
       signal,
     });
   },
+
+  controlSmartBox(
+    boxId: string,
+    action: SmartBoxControlAction,
+    signal?: AbortSignal,
+  ): Promise<SmartBoxControlResult> {
+    return apiRequest<SmartBoxControlResult>(`boxes/${encodeURIComponent(boxId)}/control/`, {
+      method: 'POST',
+      body: { action },
+      auth: true,
+      signal,
+    });
+  },
 };
+
+export const controlSmartBox = boxesApi.controlSmartBox;
