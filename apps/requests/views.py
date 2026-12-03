@@ -154,6 +154,8 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
 
         with transaction.atomic():
             food_request = FoodRequest.objects.select_for_update().select_related('donor').get(pk=self.get_object().pk)
+            if food_request.donor_id == request.user.pk:
+                raise PermissionDenied('Нельзя подтвердить забор собственной заявки.')
             if food_request.status != FoodRequestStatus.ACCEPTED:
                 raise serializers.ValidationError({
                     'detail': f'Подтвердить забор можно только для заявки в статусе ACCEPTED (текущий статус: {food_request.status}).'

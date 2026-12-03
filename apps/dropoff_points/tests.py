@@ -170,6 +170,14 @@ class SmartBoxTests(APITestCase):
         self.donor.refresh_from_db()
         self.assertEqual(self.donor.points_balance, 100)
 
+    @override_settings(GEMINI_API_KEY='')
+    def test_scan_without_description_uses_fallback(self):
+        response = self.client.post(
+            '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['ai_category'], 'edible')
+
     def test_scan_edible_authenticated_defers_points_until_pickup(self):
         auth_user = User.objects.create_user(
             email='auth_donor@example.test',

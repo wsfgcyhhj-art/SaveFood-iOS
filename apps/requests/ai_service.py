@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import mimetypes
+import re
 import time
 import requests
 from PIL import Image, ImageOps
@@ -17,7 +18,22 @@ AI_RETRY_TIMEOUT_SECONDS = 5.0
 AI_TOTAL_BUDGET_SECONDS = 11.0
 AI_IMAGE_MAX_SIDE = 768
 AI_IMAGE_JPEG_QUALITY = 80
+MAX_WEIGHT_KG = 100.0
+MAX_POINTS_REWARD = 300
 
+NOT_FOOD_RE = re.compile(
+    r'\b(?:айфон(?:а|ы|ов)?|(?:смарт)?телефон(?:а|ы|ов)?|смартфон(?:а|ы|ов)?|'
+    r'ноутбук(?:а|и|ов)?|компьютер(?:а|ы|ов)?|монитор(?:а|ы|ов)?|клавиатур(?:а|ы|у)?|'
+    r'автомобил(?:ь|я|и|ей)|велосипед(?:а|ы|ов)?|'
+    r'кроссов(?:ки|ка|ок|ками)|ботин(?:ок|ки|ка|ками)|обувь|одежд(?:а|у|ы)|'
+    r'диван(?:а|ы|ов)?|шкаф(?:а|ы|ов)?|стул(?:а|ья|ьев)?|кроват(?:ь|и|ей)|'
+    r'кирпич(?:а|и|ей)?|цемент|бетон|гвозд(?:ь|и|ей)|'
+    r'батарей(?:ка|ки|ку|ками)|лампочк(?:а|и|у)|шампунь|косметик(?:а|у|и)|'
+    r'тетрад(?:ь|и|ей)|рюкзак(?:а|и|ов)?|селфи|'
+    r'iphones?|phones?|laptops?|computers?|cars?|bicycles?|'
+    r'sneakers?|shoes?|clothes|furniture|chairs?|sofas?|bricks?|'
+    r'batter(?:y|ies)|shampoo|cosmetics|backpacks?|selfies?|not\s+food)\b',
+)
 
 RECYCLING_KEYWORDS = (
     'испорч', 'гнил', 'плесен', 'прокис', 'просроч', 'отход',
@@ -81,10 +97,10 @@ GEMINI_SYSTEM_PROMPT = (
 def calculate_points_reward(category: str, weight_kg: float) -> int:
     if category == 'NOT_FOOD':
         return 0
-    weight = max(float(weight_kg or 1.0), 0.5)
+    weight = min(max(float(weight_kg or 1.0), 0.5), MAX_WEIGHT_KG)
     base = 40 if category == 'EDIBLE' else 25
     per_kg = 20 if category == 'EDIBLE' else 12
-    return int(round(base + weight * per_kg))
+    return min(int(round(base + weight * per_kg)), MAX_POINTS_REWARD)
 
 
 def estimate_portions(category: str, weight_kg: float) -> int:
@@ -157,8 +173,25 @@ def infer_food_safety(category: str, food_type: str, description: str, weight_kg
     }
 
 
+def _is_not_food_text(text: str) -> bool:
+    return bool(NOT_FOOD_RE.search(text))
+
+
 def fallback_analyze_food(description: str, weight_kg: float = 1.0) -> dict:
     text = (description or '').lower()
+    if _is_not_food_text(text):
+        return {
+            'is_food': False,
+            'photo_matches_description': False,
+            'food_type': 'Не является едой',
+            'ai_category': 'NOT_FOOD',
+            'ai_comment': 'В описании указан непищевой предмет. Публикация заявки запрещена.',
+            **infer_food_safety('NOT_FOOD', '', text, weight_kg),
+            'co2_saved_kg': 0.0,
+            'points_reward': 0,
+            'source': 'fallback',
+        }
+
     is_recycling = any(kw in text for kw in RECYCLING_KEYWORDS)
     category = 'RECYCLING' if is_recycling else 'EDIBLE'
 
