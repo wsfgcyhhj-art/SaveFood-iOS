@@ -458,6 +458,16 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
   pointer-events: none;
 }
 
+.qr-photo-capture {
+  width: 100%;
+  cursor: pointer;
+}
+
+.qr-photo-capture[aria-disabled='true'] {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
 /* Registration role picker & mobile form ergonomics */
 .role-picker {
   display: grid;

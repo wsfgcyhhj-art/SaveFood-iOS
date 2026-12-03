@@ -107,6 +107,15 @@ export function LandingPage() {
             </Button>
           </div>
 
+          <Button
+            variant="secondary"
+            icon="camera"
+            data-testid="home-qr-scan-btn"
+            onClick={() => setQrScannerOpen(true)}
+          >
+            Сканировать QR
+          </Button>
+
           <Button variant="secondary" icon="map" onClick={() => go('map')}>
             Карта заявок
           </Button>
