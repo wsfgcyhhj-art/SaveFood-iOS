@@ -16,6 +16,8 @@ export interface QrScannerModalProps {
   onClose: () => void;
 }
 
+type LiveCameraState = 'loading' | 'ready' | 'unavailable';
+
 const MAX_QR_PHOTO_BYTES = 20 * 1024 * 1024;
 
 export function extractBoxIdFromQr(rawText: string): string | null {
@@ -137,7 +139,8 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [manualCode, setManualCode] = useState('');
-  const [cameraError, setCameraError] = useState('');
+  const [liveCameraState, setLiveCameraState] = useState<LiveCameraState>('loading');
+  const [scanError, setScanError] = useState('');
   const [decodingPhoto, setDecodingPhoto] = useState(false);
 
   const stopCamera = useCallback(() => {
@@ -158,7 +161,8 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     if (!open) return undefined;
 
     let cancelled = false;
-    setCameraError('');
+    setLiveCameraState('loading');
+    setScanError('');
 
     const scanFrame = () => {
       if (cancelled) return;
@@ -189,9 +193,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     };
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        'Камера недоступна в этом браузере. Нажмите «Сфотографировать QR» или введите код станции вручную ниже.',
-      );
+      setLiveCameraState('unavailable');
       return stopCamera;
     }
 
@@ -203,6 +205,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           return;
         }
         streamRef.current = stream;
+        setLiveCameraState('ready');
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           void videoRef.current.play().catch(() => {});
@@ -211,9 +214,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
       })
       .catch(() => {
         if (!cancelled) {
-          setCameraError(
-            'Нет доступа к камере. Нажмите «Сфотографировать QR» или введите код станции вручную ниже.',
-          );
+          setLiveCameraState('unavailable');
         }
       });
 
@@ -231,12 +232,12 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     if (!file) return;
 
     if (file.size <= 0 || file.size > MAX_QR_PHOTO_BYTES) {
-      setCameraError('Выберите изображение размером до 20 МБ.');
+      setScanError('Выберите изображение размером до 20 МБ.');
       return;
     }
 
     setDecodingPhoto(true);
-    setCameraError('');
+    setScanError('');
     try {
       const rawQr = await decodeQrFromImageFile(file);
       const boxId = rawQr ? extractBoxIdFromQr(rawQr) : null;
@@ -246,11 +247,11 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
         go('box', boxId);
         return;
       }
-      setCameraError(
+      setScanError(
         'QR-код станции на фото не найден. Сделайте фото ближе или введите код вручную (например, station_01).',
       );
     } catch {
-      setCameraError(
+      setScanError(
         'Не удалось обработать фото. Попробуйте ещё раз или введите код станции вручную (например, station_01).',
       );
     } finally {
@@ -262,13 +263,15 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
     e.preventDefault();
     const boxId = extractBoxIdFromQr(manualCode);
     if (!boxId) {
-      setCameraError('Укажите корректный код станции (например, station_01).');
+      setScanError('Укажите корректный код станции (например, station_01).');
       return;
     }
     stopCamera();
     onClose();
     go('box', boxId);
   };
+
+  const isCameraUnavailable = liveCameraState === 'unavailable';
 
   return (
     <div
@@ -293,20 +296,26 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           Наведите камеру на QR-код на корпусе станции SaveFood или сфотографируйте его.
         </p>
 
-        <div className="qr-scanner-viewport">
-          <video ref={videoRef} playsInline muted className="qr-scanner-video" />
-          <canvas ref={canvasRef} className="hidden" />
-          <div className="qr-scanner-frame" aria-hidden="true" />
-        </div>
+        {!isCameraUnavailable ? (
+          <div className="qr-scanner-viewport" data-testid="qr-scanner-viewport">
+            <video ref={videoRef} playsInline muted className="qr-scanner-video" />
+            <canvas ref={canvasRef} className="hidden" />
+            <div className="qr-scanner-frame" aria-hidden="true" />
+          </div>
+        ) : (
+          <p className="caption muted" data-testid="qr-camera-fallback-hint">
+            Живой видеопоток недоступен в этом режиме — сфотографируйте QR-код на корпусе станции или введите код вручную.
+          </p>
+        )}
 
-        {cameraError && (
+        {scanError && (
           <p className="error-message" role="alert">
-            {cameraError}
+            {scanError}
           </p>
         )}
 
         <label
-          className="button secondary qr-photo-capture"
+          className={`button ${isCameraUnavailable ? 'primary' : 'secondary'} qr-photo-capture`}
           data-testid="qr-photo-btn"
           aria-disabled={decodingPhoto}
         >

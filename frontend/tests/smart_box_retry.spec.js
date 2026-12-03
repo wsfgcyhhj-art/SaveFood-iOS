@@ -321,6 +321,12 @@ test('QrScannerModal works in Capacitor/standalone mode at 390x844 and decodes s
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     window.Capacitor = { isNativePlatform: () => true };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')),
+      },
+      configurable: true,
+    });
   });
 
   await page.route('**/api/v1/config/', route =>
@@ -361,7 +367,10 @@ test('QrScannerModal works in Capacitor/standalone mode at 390x844 and decodes s
 
   await page.getByTestId('home-qr-scan-btn').click();
   await expect(page.getByTestId('qr-scanner-modal')).toBeVisible();
-  await expect(page.getByTestId('qr-photo-btn')).toBeVisible();
+  await expect(page.getByTestId('qr-scanner-viewport')).toHaveCount(0);
+  await expect(page.getByTestId('qr-camera-fallback-hint')).toBeVisible();
+  await expect(page.getByTestId('qr-photo-btn')).toHaveClass(/\bprimary\b/);
+  await expect(page.getByTestId('qr-manual-input')).toBeVisible();
 
   await page.getByTestId('qr-photo-input').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
   await expect(page.getByTestId('qr-scanner-modal').getByRole('alert')).toContainText('QR-код станции на фото не найден');
