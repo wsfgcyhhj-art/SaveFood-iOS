@@ -306,6 +306,52 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(legacy.status_code, 200)
         self.assertEqual(legacy.data['command'], '1')
 
+    def test_full_station_alerts_once_and_rejects_scans_until_volunteer_reset(self):
+        volunteer = User.objects.create_user(
+            email='box_volunteer@example.test', full_name='Волонтёр', role='volunteer',
+            is_verified=True, telegram_chat_id='123456',
+        )
+        telemetry = '/api/v1/boxes/station_01/telemetry/'
+        with patch('apps.dropoff_points.smart_box.notify') as notify:
+            for fill, full in [(84, False), (85, True), (90, True), (40, True)]:
+                result = self.client.post(telemetry, {'event': 'heartbeat', 'fill_percent': fill}, format='json')
+                self.assertEqual(result.status_code, 200, result.data)
+                self.assertEqual(result.data['is_full'], full)
+            notify.assert_called_once()
+            self.assertEqual(notify.call_args.args[:2], (volunteer, 'SMART_BOX_FULL'))
+
+        with patch('apps.dropoff_points.smart_box.analyze_food_with_gemini') as analyze:
+            result = self.client.post(
+                '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+            )
+            self.assertEqual(result.status_code, 409, result.data)
+            analyze.assert_not_called()
+
+        self.client.force_authenticate(volunteer)
+        result = self.client.post(
+            '/api/v1/boxes/station_01/control/', {'action': 'close_and_reset'}, format='json',
+        )
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertFalse(result.data['station_is_full'])
+
+    def test_scan_rechecks_capacity_after_analysis(self):
+        def analyze(**kwargs):
+            telemetry = self.client.post(
+                '/api/v1/boxes/station_01/telemetry/',
+                {'event': 'heartbeat', 'fill_percent': 85},
+                format='json',
+            )
+            self.assertTrue(telemetry.data['is_full'])
+            return {'is_food': True, 'ai_category': 'EDIBLE'}
+
+        with patch('apps.dropoff_points.smart_box.analyze_food_with_gemini', side_effect=analyze):
+            result = self.client.post(
+                '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+            )
+        self.assertEqual(result.status_code, 409, result.data)
+        self.assertFalse(FoodRequest.objects.filter(dropoff_point=self.station).exists())
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+
     def test_telemetry_updates_request_status_and_fill_flag(self):
         food_req = FoodRequest.objects.create(
             donor=self.donor,
@@ -341,7 +387,7 @@ class SmartBoxTests(APITestCase):
         )
         self.assertEqual(res_clear.status_code, 200)
         self.station.refresh_from_db()
-        self.assertFalse(self.station.is_full)
+        self.assertTrue(self.station.is_full)
         self.assertEqual(self.station.fill_percent, 30)
 
     def test_seed_demo_creates_station_01_idempotently(self):

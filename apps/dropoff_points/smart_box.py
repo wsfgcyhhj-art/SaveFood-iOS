@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.impact.services import notify
 from apps.requests.ai_service import analyze_food_with_gemini, calculate_points_reward
 from apps.requests.models import FoodRequest, FoodRequestStatus
 from .models import DropoffPoint
@@ -26,7 +27,6 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 BOX_CMD_TTL_SECONDS = 30
-FULL_THRESHOLD_PERCENT = 80
 SCAN_MAX_DISPATCH_SECONDS = 14.0
 
 CONTROL_ACTION_COMMANDS = {
@@ -94,6 +94,17 @@ def _resolve_station(box_id: str) -> DropoffPoint:
     if station is None:
         raise NotFound(f'Станция "{box_id}" не найдена или неактивна.')
     return station
+
+
+def _station_is_full(station):
+    return station.is_full or station.fill_percent >= settings.SMART_BOX_FULL_THRESHOLD_PERCENT
+
+
+def _station_full_response():
+    return Response(
+        {'detail': 'Станция заполнена. Приём временно приостановлен до вывоза волонтёром.'},
+        status=status.HTTP_409_CONFLICT,
+    )
 
 
 def _resolve_smart_box_donor(user):
@@ -220,6 +231,8 @@ class SmartBoxScanView(APIView):
     def post(self, request, box_id: str):
         started_at = time.monotonic()
         station = _resolve_station(box_id)
+        if _station_is_full(station):
+            return _station_full_response()
         serializer = SmartBoxScanInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -270,17 +283,17 @@ class SmartBoxScanView(APIView):
                 status=status.HTTP_504_GATEWAY_TIMEOUT,
             )
 
-        if command in ('1', '2'):
-            enqueue_box_command(box_id, command)
-
         if is_food:
-            donor = _resolve_smart_box_donor(getattr(request, 'user', None))
-            if donor is not None:
-                try:
-                    photo.seek(0)
-                except Exception:
-                    pass
-                with transaction.atomic():
+            with transaction.atomic():
+                station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
+                if _station_is_full(station):
+                    return _station_full_response()
+                donor = _resolve_smart_box_donor(getattr(request, 'user', None))
+                if donor is not None:
+                    try:
+                        photo.seek(0)
+                    except Exception:
+                        pass
                     FoodRequest.objects.create(
                         donor=donor,
                         dropoff_point=station,
@@ -301,6 +314,7 @@ class SmartBoxScanView(APIView):
                         longitude=station.longitude,
                         address=station.address,
                     )
+                enqueue_box_command(box_id, command)
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))
         logger.info(
@@ -334,9 +348,13 @@ class SmartBoxCommandView(APIView):
     )
     def get(self, request, box_id: str):
         _verify_station_key(request)
-        _resolve_station(box_id)
-
-        cmd = dequeue_box_command(box_id)
+        station = _resolve_station(box_id)
+        with transaction.atomic():
+            station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
+            cmd = dequeue_box_command(box_id)
+            if _station_is_full(station):
+                while cmd in ('1', '2'):
+                    cmd = dequeue_box_command(box_id)
         if cmd is not None:
             logger.info('[SMART_BOX] station=%s command_dispatched=%s', box_id, cmd)
 
@@ -366,6 +384,7 @@ class SmartBoxTelemetryView(APIView):
         updated_request = None
 
         with transaction.atomic():
+            station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
             if event == 'deposited':
                 latest_request = (
                     FoodRequest.objects
@@ -381,8 +400,20 @@ class SmartBoxTelemetryView(APIView):
 
             if fill_percent is not None:
                 station.fill_percent = fill_percent
-                station.is_full = fill_percent >= FULL_THRESHOLD_PERCENT
+                became_full = not station.is_full and fill_percent >= settings.SMART_BOX_FULL_THRESHOLD_PERCENT
+                station.is_full = station.is_full or became_full
                 station.save(update_fields=['fill_percent', 'is_full', 'updated_at'])
+                if became_full:
+                    volunteers = User.objects.filter(
+                        role='volunteer', is_active=True, is_verified=True,
+                        telegram_chat_id__isnull=False,
+                    ).exclude(telegram_chat_id='')
+                    for volunteer in volunteers:
+                        notify(
+                            volunteer, 'SMART_BOX_FULL',
+                            f'{station.name} ({station.code}) заполнена на {fill_percent}%. '
+                            f'Нужен вывоз. Адрес: {station.address}',
+                        )
 
         logger.info(
             '[SMART_BOX] station=%s telemetry event=%s fill=%s%% is_full=%s',

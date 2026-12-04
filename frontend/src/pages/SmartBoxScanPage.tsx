@@ -199,6 +199,7 @@ export function SmartBoxScanPage() {
       controller.abort();
       scanSeqRef.current += 1;
       setScanError(err);
+      if (err instanceof ApiError && err.status === 409) void loadStation();
       setBusy(false);
     } finally {
       if (mountedRef.current && scanSeqRef.current === reqSeq) {
@@ -326,6 +327,7 @@ export function SmartBoxScanPage() {
 
   const presets = isDemoModeRequested() ? (config?.dictionaries.donor_sample_presets ?? []) : [];
   const stationInactive = !station.is_active;
+  const scanUnavailable = stationInactive || station.is_full;
   const showVolunteerPanel = isStationOperator && panelMode === 'volunteer';
   const showDonorScanner = !isStationOperator || panelMode === 'donor';
   const pendingPickups = station.pending_pickups_count ?? 0;
@@ -548,7 +550,7 @@ export function SmartBoxScanPage() {
             <div className="verdict-alert verdict-alert--warning smart-box-full-alert" role="status" data-testid="smart-box-full-warning">
               <Icon name="package" />
               <div>
-                <strong>Бокс заполнен на {station.fill_percent}%.</strong> Волонтёр уже уведомлён о заборе; отсек может быть почти полон.
+                <strong>Станция заполнена.</strong> Приём приостановлен до вывоза волонтёром.
               </div>
             </div>
           )}
@@ -597,7 +599,7 @@ export function SmartBoxScanPage() {
                   ? `Открыт ${result.box_label || 'Бокс №1 — Для людей'}`
                   : result.ai_category === 'recycle'
                     ? `Открыт ${result.box_label || 'Бокс №2 — На переработку'}`
-                    : 'Бокс не открыт — на фото не обнаружена еда'}
+                    : 'Обнаружен непищевой предмет — отсек закрыт'}
               </h2>
               <p>{result.ai_comment}</p>
               <Button
@@ -637,7 +639,7 @@ export function SmartBoxScanPage() {
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/*"
                       capture="environment"
-                      disabled={stationInactive}
+                      disabled={scanUnavailable}
                       onChange={e => {
                         void handleFileChange(e);
                       }}
@@ -655,7 +657,7 @@ export function SmartBoxScanPage() {
                       accept="image/jpeg,image/png,image/webp,image/*"
                       capture="environment"
                       className="sr-only"
-                      disabled={stationInactive}
+                      disabled={scanUnavailable}
                       onChange={e => {
                         void handleFileChange(e);
                       }}
@@ -679,7 +681,7 @@ export function SmartBoxScanPage() {
                   placeholder="Например: свежий плов, яблоки или овощные очистки"
                   value={description}
                   onChange={e => setDescription(e.target.value)}
-                  disabled={busy || stationInactive}
+                  disabled={busy || scanUnavailable}
                 />
               </label>
 
@@ -693,7 +695,7 @@ export function SmartBoxScanPage() {
                         type="button"
                         className="preset"
                         data-testid={`smart-box-preset-${preset.key}`}
-                        disabled={busy || stationInactive}
+                        disabled={busy || scanUnavailable}
                         onClick={() => {
                           void handlePresetClick(preset);
                         }}
@@ -714,7 +716,7 @@ export function SmartBoxScanPage() {
             <Button
               icon={busy ? 'loader-circle' : 'sparkles'}
               iconSize={busy ? 'spinner' : ''}
-              disabled={busy || !file || stationInactive}
+              disabled={busy || !file || scanUnavailable}
               loading={busy}
               data-testid="smart-box-submit"
               onClick={() => {
