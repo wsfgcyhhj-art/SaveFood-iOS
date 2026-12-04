@@ -66,10 +66,6 @@ body{font-variant-numeric:tabular-nums;background:var(--bg-canvas)}.card{border:
 .patronage-chip{border:1.5px solid #E2ECE6;background:#FFFFFF;color:#0F1F17;border-radius:999px;min-height:36px;padding:6px 12px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;user-select:none;-webkit-user-select:none}
 .patronage-chip.active{background:#DCFCE7;border-color:#16A34A;color:#15803D}
 
-/* Instagram Stories 1080x1920 Modal */
-.story-modal-panel{max-width:440px;gap:12px}
-.story-preview-frame{width:100%;max-width:250px;aspect-ratio:9/16;align-self:center;border-radius:20px;overflow:hidden;border:2px solid #E2ECE6;box-shadow:0 14px 40px rgba(15,31,23,.18);background:#0F1F17}
-.story-preview-frame img{display:block;width:100%;height:100%;object-fit:cover}
 
 /* Native Mobile App UX: Splash, Safe-Area, Transitions, No-Select, Install Modal */
 .app-splash {

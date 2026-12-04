@@ -1,12 +1,6 @@
-import { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { useConfig } from '../../context/ConfigContext';
-import { useToast } from '../../context/ToastContext';
 import type { AchievementsResponse, LeaderboardEntry } from '../../types';
-import { buildImpactStoryCanvas, shareImpactStory, type StoryResult } from '../../utils/stories';
-import { Button } from './Button';
 import { EmptyState } from './EmptyState';
-import { StoryModal } from './StoryModal';
 
 export interface AchievementsSectionProps {
   achievements: AchievementsResponse | null;
@@ -14,40 +8,8 @@ export interface AchievementsSectionProps {
 }
 
 export function AchievementsSection({ achievements, leaders }: AchievementsSectionProps) {
-  const { user } = useAuth();
-  const { config, getRoleLabel } = useConfig();
-  const { showError } = useToast();
-  const [story, setStory] = useState<StoryResult | null>(null);
-  const [shareHint, setShareHint] = useState('');
-  const [generating, setGenerating] = useState(false);
-
+  const { config } = useConfig();
   const badges = achievements?.badges ?? [];
-
-  const handleOpenStory = async () => {
-    if (!config) return;
-    setGenerating(true);
-    try {
-      const result = await buildImpactStoryCanvas({
-        user,
-        metrics: achievements?.metrics ?? {},
-        badges,
-        roleLabel: getRoleLabel(user?.role),
-        config,
-      });
-      setShareHint('');
-      setStory(result);
-    } catch (err) {
-      showError(err);
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const handleShare = async () => {
-    if (!story || !config) return;
-    const hint = await shareImpactStory(story.blob, config.app_name);
-    setShareHint(hint);
-  };
 
   return (
     <>
@@ -70,17 +32,6 @@ export function AchievementsSection({ achievements, leaders }: AchievementsSecti
         ) : (
           <p className="caption muted">Бейджи появятся после загрузки статистики.</p>
         )}
-        <Button
-          variant="secondary"
-          icon="sparkles"
-          loading={generating}
-          data-testid="open-story-btn"
-          onClick={() => {
-            void handleOpenStory();
-          }}
-        >
-          Поделиться в Instagram Stories
-        </Button>
       </section>
 
       <section className="card">
@@ -99,15 +50,6 @@ export function AchievementsSection({ achievements, leaders }: AchievementsSecti
         )}
       </section>
 
-      <StoryModal
-        open={Boolean(story)}
-        story={story}
-        shareHint={shareHint}
-        onShare={() => {
-          void handleShare();
-        }}
-        onClose={() => setStory(null)}
-      />
     </>
   );
 }

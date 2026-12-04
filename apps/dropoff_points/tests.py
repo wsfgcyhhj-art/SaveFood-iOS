@@ -171,12 +171,27 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(self.donor.points_balance, 100)
 
     @override_settings(GEMINI_API_KEY='')
-    def test_scan_without_description_uses_fallback(self):
+    def test_scan_closes_when_photo_cannot_be_verified(self):
         response = self.client.post(
             '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
         )
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data['ai_category'], 'edible')
+        self.assertEqual(response.status_code, 503, response.data)
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+
+    @override_settings(GEMINI_API_KEY='')
+    def test_scan_rejects_plastic_bag_and_water_bottle(self):
+        for description in ('Полиэтиленовый пакет', 'Пластиковая бутылка с водой'):
+            with self.subTest(description=description):
+                result = self.client.post(
+                    '/api/v1/boxes/station_01/scan/',
+                    {'photo': make_test_image(), 'description': description},
+                    format='multipart',
+                )
+                self.assertEqual(result.status_code, 200, result.data)
+                self.assertEqual(result.data['ai_category'], 'not_food')
+                self.assertIsNone(result.data['command'])
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+        self.assertFalse(FoodRequest.objects.filter(dropoff_point=self.station).exists())
 
     def test_scan_edible_authenticated_defers_points_until_pickup(self):
         auth_user = User.objects.create_user(
@@ -313,7 +328,7 @@ class SmartBoxTests(APITestCase):
         )
         telemetry = '/api/v1/boxes/station_01/telemetry/'
         with patch('apps.dropoff_points.smart_box.notify') as notify:
-            for fill, full in [(84, False), (85, True), (90, True), (40, True)]:
+            for fill, full in [(79, False), (80, True), (90, True), (40, True)]:
                 result = self.client.post(telemetry, {'event': 'heartbeat', 'fill_percent': fill}, format='json')
                 self.assertEqual(result.status_code, 200, result.data)
                 self.assertEqual(result.data['is_full'], full)
@@ -338,7 +353,7 @@ class SmartBoxTests(APITestCase):
         def analyze(**kwargs):
             telemetry = self.client.post(
                 '/api/v1/boxes/station_01/telemetry/',
-                {'event': 'heartbeat', 'fill_percent': 85},
+                {'event': 'heartbeat', 'fill_percent': 80},
                 format='json',
             )
             self.assertTrue(telemetry.data['is_full'])
@@ -365,12 +380,12 @@ class SmartBoxTests(APITestCase):
 
         res = self.client.post(
             '/api/v1/boxes/station_01/telemetry/',
-            {'event': 'deposited', 'box_number': 1, 'fill_percent': 85},
+            {'event': 'deposited', 'box_number': 1, 'fill_percent': 80},
             format='json',
         )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertTrue(res.data['is_full'])
-        self.assertEqual(res.data['fill_percent'], 85)
+        self.assertEqual(res.data['fill_percent'], 80)
         self.assertEqual(res.data['request_id'], food_req.pk)
         self.assertEqual(res.data['request_status'], FoodRequestStatus.READY_FOR_PICKUP)
 
@@ -378,7 +393,7 @@ class SmartBoxTests(APITestCase):
         self.station.refresh_from_db()
         self.assertEqual(food_req.status, FoodRequestStatus.READY_FOR_PICKUP)
         self.assertTrue(self.station.is_full)
-        self.assertEqual(self.station.fill_percent, 85)
+        self.assertEqual(self.station.fill_percent, 80)
 
         res_clear = self.client.post(
             '/api/v1/boxes/station_01/telemetry/',

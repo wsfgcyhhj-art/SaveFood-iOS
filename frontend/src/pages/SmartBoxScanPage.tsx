@@ -550,7 +550,7 @@ export function SmartBoxScanPage() {
             <div className="verdict-alert verdict-alert--warning smart-box-full-alert" role="status" data-testid="smart-box-full-warning">
               <Icon name="package" />
               <div>
-                <strong>Станция заполнена.</strong> Приём приостановлен до вывоза волонтёром.
+                <strong>Станция заполнена.</strong> Датчик: {station.fill_percent}%. Приём приостановлен до вывоза волонтёром.
               </div>
             </div>
           )}
@@ -599,7 +599,7 @@ export function SmartBoxScanPage() {
                   ? `Открыт ${result.box_label || 'Бокс №1 — Для людей'}`
                   : result.ai_category === 'recycle'
                     ? `Открыт ${result.box_label || 'Бокс №2 — На переработку'}`
-                    : 'Обнаружен непищевой предмет — отсек закрыт'}
+                    : 'Принимается только еда — непищевой предмет отклонён, отсеки закрыты'}
               </h2>
               <p>{result.ai_comment}</p>
               <Button
