@@ -246,7 +246,12 @@ class SmartBoxScanView(APIView):
         )
 
         raw_category = str(ai_result.get('ai_category') or 'NOT_FOOD').upper()
-        is_food = bool(ai_result.get('is_food', False)) and raw_category != 'NOT_FOOD'
+        is_food = ai_result.get('is_food') is True and raw_category in ('EDIBLE', 'RECYCLING')
+        if is_food and ai_result.get('source') == 'fallback':
+            return Response(
+                {'detail': 'Визуальный анализ недоступен. Отсеки закрыты. Повторите сканирование.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         if not is_food:
             is_edible = False

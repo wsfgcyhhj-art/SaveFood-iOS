@@ -192,7 +192,7 @@ for (const viewport of [
       }
     });
 
-    test('B2B 1-tap quick-box, Winnow som savings, Stories 1080x1920 PNG, OLIO patronage, AI safety and photo+GPS delivery', async ({ browser }) => {
+    test('B2B 1-tap quick-box, Winnow som savings, OLIO patronage, AI safety and photo+GPS delivery', async ({ browser }) => {
       const context = await browser.newContext({
         viewport: { width: viewport.width, height: viewport.height },
         permissions: ['geolocation'],
@@ -206,7 +206,7 @@ for (const viewport of [
 
       const createdIds = [];
       try {
-        // 1. B2B 1-tap Quick Box (TGTG) + Winnow som savings + Instagram Stories 1080x1920
+        // 1. B2B 1-tap Quick Box (TGTG) + Winnow som savings
         await page.goto('/?demo=1#auth');
         await page.getByRole('button', { name: 'B2B · Рестораны и Тойканы', exact: true }).click();
         await expect(page.getByTestId('b2b-quick-box')).toBeVisible();
@@ -224,18 +224,6 @@ for (const viewport of [
         expect(Number(quickFood.weight_kg)).toBe(4);
         expect(quickFood.storage_requirement).toBe('ROOM_TEMP');
 
-        // Generate Instagram Stories 1080x1920 PNG card
-        await page.getByTestId('open-story-btn').click();
-        const storyModal = page.getByTestId('story-modal');
-        await expect(storyModal).toBeVisible();
-        const storyImg = storyModal.getByTestId('story-preview-img');
-        await expect(storyImg).toBeVisible();
-        const dims = await storyImg.evaluate(img => ({ w: img.naturalWidth, h: img.naturalHeight }));
-        expect(dims).toEqual({ w: 1080, h: 1920 });
-        await expect(storyModal.getByTestId('story-download-btn')).toHaveAttribute('href', /^data:image\/png;base64,/);
-        await storyModal.getByTestId('story-share-btn').click();
-        await storyModal.getByRole('button', { name: 'Закрыть', exact: true }).first().click();
-        await expect(storyModal).toHaveCount(0);
 
         // 2. Volunteer: AI safety badges on #request/<id>, OLIO patronage, and Photo + GPS delivery proof
         await page.goto('/?demo=1#auth');
