@@ -1,5 +1,8 @@
 import type {
+  AuthConfig,
   AuthTokens,
+  GoogleLoginPayload,
+  GoogleLoginResponse,
   LoginPayload,
   RegisterPayload,
   RegisterResponse,
@@ -10,6 +13,9 @@ import type {
 import { apiRequest } from './client';
 
 export const authApi = {
+  config: (): Promise<AuthConfig> => apiRequest<AuthConfig>('auth/config/', { auth: false }),
+  googleLogin: (payload: GoogleLoginPayload): Promise<GoogleLoginResponse> =>
+    apiRequest<GoogleLoginResponse>('auth/google/', { method: 'POST', body: payload, auth: false }),
   getMe: (): Promise<User> => apiRequest<User>('users/me/'),
   login: (payload: LoginPayload): Promise<AuthTokens> =>
     apiRequest<AuthTokens>('auth/login/', { method: 'POST', body: payload, auth: false }),

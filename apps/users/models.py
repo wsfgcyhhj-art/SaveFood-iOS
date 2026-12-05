@@ -28,6 +28,8 @@ class CustomUser(AbstractUser):
     points_balance = models.PositiveIntegerField(default=0, verbose_name='Баланс бонусных баллов')
     is_verified = models.BooleanField(default=False, verbose_name='Верифицирован организацией')
     avatar = models.ImageField(upload_to='avatars/', null=True, blank=True, verbose_name='Аватар')
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)
     is_email_verified = models.BooleanField(default=False, verbose_name='Email подтверждён')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата создания')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата изменения')

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
 import { InstallAndroidModal } from './components/ui/InstallAndroidModal';
+import { LegalLinks } from './components/ui/LegalConsent';
 import { Skeleton } from './components/ui/Skeleton';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ConfigProvider, useConfig } from './context/ConfigContext';
@@ -15,6 +16,7 @@ import { DonorCreatePage } from './pages/DonorCreatePage';
 import { DonorRequestsPage } from './pages/DonorRequestsPage';
 import { FarmerCabinetPage } from './pages/FarmerCabinetPage';
 import { LandingPage } from './pages/LandingPage';
+import { LegalPage } from './pages/LegalPage';
 import { LoginPage } from './pages/LoginPage';
 import { ManagerPage } from './pages/ManagerPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -94,6 +96,8 @@ function AppRouter() {
   }, [configLoading, authLoading, allowed, user, name, id, go, setReturnHash, showMessage]);
 
   const renderScreen = () => {
+    if (name === 'terms' || name === 'privacy') return <LegalPage key={name} name={name} />;
+
     if (configError && !config) {
       return (
         <div className="shell">
@@ -162,8 +166,9 @@ function AppRouter() {
   };
 
   return (
-    <>
+    <div className="app-frame">
       {renderScreen()}
+      <footer className="app-footer"><LegalLinks /></footer>
       {!isInstalled && <InstallAndroidModal />}
       {error && (
         <div className="app-message error" role="alert">
@@ -175,7 +180,7 @@ function AppRouter() {
           {message}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

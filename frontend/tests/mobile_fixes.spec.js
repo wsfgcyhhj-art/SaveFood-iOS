@@ -74,6 +74,8 @@ test('mismatched text and food photo shows mismatch warning and does not halluci
   await expect(page.getByTestId('mismatch-banner')).toContainText('Фото не совпадает с описанием');
   const verdictText = await page.locator('[data-screen="verdict"]').innerText();
   expect(verdictText).not.toContain('Напитки запечатаны');
+  await expect(page.getByRole('button', { name: 'Опубликовать заявку' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await expect(page.getByRole('button', { name: 'Опубликовать заявку' })).toBeEnabled();
 });
 
@@ -107,6 +109,7 @@ test('publishing a valid request with phone resets the create form and opens dir
     await expect(donor.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
 
     const created = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
+    await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
     await donor.getByRole('button', { name: 'Опубликовать заявку' }).click();
     const resp = await created;
     expect(resp.status()).toBe(201);
@@ -123,7 +126,7 @@ test('publishing a valid request with phone resets the create form and opens dir
     await donor.goto('/#verdict');
     await expect(donor.getByText('Сначала загрузите фото и выполните анализ.')).toBeVisible();
 
-    // Check Telegram notification log for volunteer contains direct link and phone
+    // Notify with a direct link. Reveal the phone only after acceptance.
     await login(volunteer, 'Волонтёр');
     const access = await volunteer.evaluate(() => localStorage.getItem('savefood.access'));
     const tgData = await (await volunteer.request.get('/api/v1/telegram/link/', {
@@ -131,7 +134,7 @@ test('publishing a valid request with phone resets the create form and opens dir
     })).json();
     const notif = tgData.notifications.find(n => n.text.includes(`#${food.id}`));
     expect(notif).toBeTruthy();
-    expect(notif.text).toContain(phone);
+    expect(notif.text).not.toContain(phone);
     expect(notif.text).toContain(`/#request/${food.id}`);
     expect(notif.text).toContain('2gis.kg');
 

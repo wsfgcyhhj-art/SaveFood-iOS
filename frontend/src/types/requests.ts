@@ -94,8 +94,8 @@ export interface VisionVerdict {
 
 export interface FoodRequest {
   id: number;
-  donor: number;
-  donor_detail?: RequestUserSummary;
+  donor: number | null;
+  donor_detail?: RequestUserSummary | null;
   volunteer: number | null;
   volunteer_detail?: RequestUserSummary | null;
   dropoff_point: number | null;

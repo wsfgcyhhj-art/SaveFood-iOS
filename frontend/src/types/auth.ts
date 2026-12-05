@@ -37,12 +37,29 @@ export interface LoginPayload {
 }
 
 export interface RegisterPayload {
+  terms_accepted: boolean;
   full_name: string;
   email: string;
   phone: string;
   password: string;
   password2?: string;
   role: 'donor' | 'volunteer';
+}
+
+export interface GoogleLoginPayload {
+  credential: string;
+  role?: RegisterPayload['role'];
+  terms_accepted?: boolean;
+}
+
+export interface GoogleLoginResponse extends AuthTokens {
+  user: User;
+  is_new_user: boolean;
+}
+
+export interface AuthConfig {
+  google_client_id: string;
+  google_auth_enabled: boolean;
 }
 
 export interface RegisterResponse {

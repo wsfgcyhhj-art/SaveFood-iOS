@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.dropoff_points.models import DropoffPoint, DropoffPointType, FacilityKind
 from apps.organizations.models import Organization
@@ -62,6 +63,7 @@ def update_demo_request(donor, title, location, photo_name, **defaults):
     address, lat, lng = location
     # Статус, история доставки и начисления задаются только при первом создании.
     presentation = {'address': address, 'latitude': lat, 'longitude': lng, 'photo': photo_name}
+    defaults.update(sender_liability_accepted=True, sender_liability_accepted_at=timezone.now())
     food, created = FoodRequest.objects.get_or_create(
         donor=donor, title=title, defaults={**defaults, **presentation},
     )
@@ -175,7 +177,6 @@ class Command(BaseCommand):
                 food.save(update_fields=['contact_phone'])
         from apps.impact.models import BusinessProfile, FarmerProfile
         from apps.impact.services import seed_badges, award_badges, new_pos_key
-        from django.utils import timezone
         seed_badges()
         address, lat, lng = ALA_TOO
         location = {'address': address, 'latitude': lat, 'longitude': lng}

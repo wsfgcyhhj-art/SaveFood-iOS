@@ -1,3 +1,4 @@
+import tempfile
 import io
 from datetime import timedelta
 from decimal import Decimal
@@ -72,11 +73,12 @@ class RoadmapTests(APITestCase):
         self.assertEqual(self.client.get('/api/v1/business/profile/').status_code, 403)
         self.login(self.business)
         payload = dict(title='Banquet', description='Fresh food', food_kind='hot_meals', weight_kg=20,
-                       expiry_info='Today', storage_conditions='Cold')
+                       expiry_info='Today', storage_conditions='Cold', sender_liability_accepted=True)
         r = self.client.post('/api/v1/business/batches/', payload)
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['donor'], self.business.pk)
         self.assertEqual(r.data['status'], 'CREATED')
+        self.assertIsNotNone(FoodRequest.objects.get(pk=r.data['id']).sender_liability_accepted_at)
         self.assertEqual(self.client.post('/api/v1/business/batches/', dict(payload, weight_kg=101)).status_code, 400)
         self.assertEqual(self.client.post('/api/v1/business/batches/', dict(payload, weight_kg=9)).status_code, 400)
         self.assertEqual(self.client.patch('/api/v1/business/profile/', {'schedule_enabled': True, 'pickup_time': '22:30'}).status_code, 200)
@@ -94,10 +96,12 @@ class RoadmapTests(APITestCase):
     def test_pos_auth_validation_classification_replay_and_revocation(self):
         key = new_pos_key(self.business_profile)
         self.client.force_authenticate(user=None)
-        data = {'reference': 'shift-1', 'items': [dict(name='Свежая выпечка', weight_kg=12, expiry_info='Today', storage_conditions='Cold'),
+        data = {'reference': 'shift-1', 'sender_liability_accepted': True, 'items': [dict(name='Свежая выпечка', weight_kg=12, expiry_info='Today', storage_conditions='Cold'),
                                                 dict(name='Овощные очистки', weight_kg=10, expiry_info='Today', storage_conditions='Box')]}
         url = '/api/v1/pos/sync-leftovers/'
         self.assertEqual(self.client.post(url, data, format='json').status_code, 401)
+        without_consent = {field: value for field, value in data.items() if field != 'sender_liability_accepted'}
+        self.assertEqual(self.client.post(url, without_consent, format='json', HTTP_X_POS_API_KEY=key).status_code, 400)
         r = self.client.post(url, data, format='json', HTTP_X_POS_API_KEY=key)
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(FoodRequest.objects.filter(pk__in=r.data['request_ids'], final_category='RECYCLING').count(), 1)
@@ -152,6 +156,21 @@ class RoadmapTests(APITestCase):
         self.login(self.volunteer)
         self.assertEqual(self.client.get('/api/v1/telegram/link/').data['notifications'][0]['event'], 'CREATED')
 
+    @override_settings(TELEGRAM_BOT_TOKEN='test-token')
+    def test_legacy_new_request_notification_hides_sender_phone(self):
+        self.volunteer.telegram_chat_id = '1234'
+        self.volunteer.save(update_fields=['telegram_chat_id'])
+        log = NotificationLog.objects.create(
+            user=self.volunteer, event='CREATED',
+            text='Открыть заявку\nТелефон отправителя: +996 555 123 456\nКарта',
+        )
+        with patch('apps.impact.tasks.requests.post', return_value=Mock(ok=True, json=lambda: {'ok': True})) as post:
+            self.assertEqual(send_notification(log.pk), 'sent')
+            self.assertEqual(post.call_args.kwargs['json']['text'], 'Открыть заявку\nКарта')
+        self.login(self.volunteer)
+        notification = self.client.get('/api/v1/telegram/link/').data['notifications'][0]
+        self.assertEqual(notification['text'], 'Открыть заявку\nКарта')
+
     @override_settings(TELEGRAM_WEBHOOK_SECRET='test-secret', TELEGRAM_BOT_USERNAME='SaveFoodTestBot')
     def test_telegram_link_secret_expiration_single_use_and_private_chat(self):
         self.login(self.donor)
@@ -202,6 +221,11 @@ class RoadmapTests(APITestCase):
 
     @override_settings(DEMO_ENABLED=True)
     def test_seed_new_roles_keys_badges_and_passwords_survive_reruns(self):
+        media = tempfile.TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        media_settings = self.settings(MEDIA_ROOT=media.name)
+        media_settings.enable()
+        self.addCleanup(media_settings.disable)
         call_command('seed_demo', stdout=io.StringIO())
         business = User.objects.get(email='b2b@demo.savefood.test')
         farmer = User.objects.get(email='farmer@demo.savefood.test')
@@ -243,7 +267,7 @@ class RoadmapTests(APITestCase):
             ('hot_meals_box', Decimal('12.00'), 'EDIBLE'),
             ('farm_prep_box', Decimal('15.00'), 'RECYCLING'),
         ]:
-            r = self.client.post('/api/v1/business/quick-box/', {'preset': preset}, format='json')
+            r = self.client.post('/api/v1/business/quick-box/', {'preset': preset, 'sender_liability_accepted': True}, format='json')
             self.assertEqual(r.status_code, 201, r.data)
             self.assertEqual(Decimal(r.data['weight_kg']), expected_kg)
             self.assertEqual(r.data['final_category'], expected_cat)
@@ -270,7 +294,7 @@ class RoadmapTests(APITestCase):
 
         # New batch from that business triggers a priority notification for the patron volunteer
         self.login(self.business)
-        batch = self.client.post('/api/v1/business/quick-box/', {'preset': 'bakery_box'}, format='json')
+        batch = self.client.post('/api/v1/business/quick-box/', {'preset': 'bakery_box', 'sender_liability_accepted': True}, format='json')
         self.assertEqual(batch.status_code, 201)
         log = NotificationLog.objects.get(user=self.volunteer, food_request_id=batch.data['id'], event='CREATED')
         self.assertIn('ПРИОРИТЕТ', log.text)

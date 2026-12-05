@@ -5,6 +5,7 @@ import { LocationPickerMap } from '../components/map/LocationPickerMap';
 import { CategoryBadge } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
+import { SenderLiabilityConsent } from '../components/ui/LegalConsent';
 import { Icon } from '../components/ui/Icon';
 import { QrScannerModal } from '../components/ui/QrScannerModal';
 import { RetryBanner } from '../components/ui/RetryBanner';
@@ -35,6 +36,7 @@ export function DonorCreatePage() {
     resetDraft,
   } = useDonorDraft();
 
+  const [liabilityAccepted, setLiabilityAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [retryError, setRetryError] = useState<unknown>(null);
@@ -118,10 +120,12 @@ export function DonorCreatePage() {
 
   const handleFormSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setLiabilityAccepted(false);
     await runAnalyze(form, file);
   };
 
   const handlePublish = async () => {
+    if (busy || (!editId && !liabilityAccepted)) return;
     if (!file || !analysis) {
       showError(new Error('Сначала загрузите фото и выполните анализ.'));
       return;
@@ -150,6 +154,7 @@ export function DonorCreatePage() {
       if (editId) {
         await requestsApi.update(editId, body, controller.signal);
       } else {
+        body.set('sender_liability_accepted', String(liabilityAccepted));
         await requestsApi.create(body, controller.signal);
       }
       if (isStale()) return;
@@ -300,12 +305,15 @@ export function DonorCreatePage() {
             </div>
 
             <SafetyNote text="Волонтёр осмотрит еду при заборе." />
+            {!editId && (
+              <SenderLiabilityConsent checked={liabilityAccepted} onChange={setLiabilityAccepted} disabled={busy} />
+            )}
           </div>
 
           <footer className="screen-footer">
             <Button
               icon="arrow-right"
-              disabled={isNotFood || busy}
+              disabled={isNotFood || busy || (!editId && !liabilityAccepted)}
               onClick={() => {
                 void handlePublish();
               }}

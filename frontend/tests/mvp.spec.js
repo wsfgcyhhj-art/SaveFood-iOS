@@ -37,6 +37,7 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       await donor.getByRole('button', { name: 'Проверить через ИИ', exact: true }).click();
       await expect(donor.getByRole('heading', { name: 'Результат' })).toBeVisible();
       const created = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
+      await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
       await donor.getByRole('button', { name: 'Опубликовать заявку' }).click();
       const response = await created;
       expect(response.status()).toBe(201);
@@ -128,6 +129,7 @@ test('public registration and password login use the real API', async ({ page })
   await page.getByLabel('Телефон').fill('+996 555 010 203');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Пароль', { exact: true }).fill('Mvp-registration-test-123');
+  await page.getByRole('checkbox', { name: /Я согласен/ }).check();
   await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Мои заявки', exact: true })).toBeVisible();
   await expect(page.getByTestId('balance')).toHaveText('0 баллов');

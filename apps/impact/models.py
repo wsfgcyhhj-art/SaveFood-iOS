@@ -34,6 +34,15 @@ class NotificationLog(TimeStampedModel):
     attempts = models.PositiveSmallIntegerField(default=0)
     error = models.CharField(max_length=100, blank=True)
 
+    @property
+    def recipient_text(self):
+        if self.event != 'CREATED':
+            return self.text
+        # Old notifications can still be visible in history or waiting in the outbox.
+        return '\n'.join(
+            line for line in self.text.split('\n') if not line.startswith('Телефон отправителя: ')
+        )
+
     class Meta:
         constraints = [models.UniqueConstraint(fields=['user', 'food_request', 'event'], name='unique_food_notification')]
         ordering = ['-created_at']

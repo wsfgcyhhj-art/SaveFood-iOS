@@ -33,6 +33,8 @@ class FoodRequest(TimeStampedModel):
     donor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name='donated_food_requests',
         verbose_name='Отправитель',
     )
@@ -65,6 +67,8 @@ class FoodRequest(TimeStampedModel):
     expiry_info = models.CharField(max_length=255, blank=True, verbose_name='Дата приготовления / срок годности')
     storage_conditions = models.CharField(max_length=255, blank=True, verbose_name='Условия хранения')
     pickup_time_window = models.CharField(max_length=255, blank=True, verbose_name='Временное окно забора')
+    sender_liability_accepted = models.BooleanField(default=False)
+    sender_liability_accepted_at = models.DateTimeField(null=True, blank=True)
     contact_phone = models.CharField(max_length=30, blank=True, default='', verbose_name='Контактный телефон')
     food_type = models.CharField(max_length=100, blank=True, verbose_name='Тип продукта (ИИ)')
     ai_category = models.CharField(

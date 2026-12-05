@@ -5,6 +5,7 @@ import { rewardsApi } from '../api/rewards.api';
 import { AchievementsSection } from '../components/ui/AchievementsSection';
 import { BadgePill } from '../components/ui/BadgePill';
 import { BrandLogo } from '../components/ui/BrandLogo';
+import { SenderLiabilityConsent } from '../components/ui/LegalConsent';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { RequestCard } from '../components/ui/RequestCard';
@@ -42,6 +43,9 @@ export function B2BCabinetPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
+  const [batchAccepted, setBatchAccepted] = useState(false);
+  const [quickBoxAccepted, setQuickBoxAccepted] = useState(false);
+  const [posAccepted, setPosAccepted] = useState(false);
   const [batchTitle, setBatchTitle] = useState('');
   const [batchDesc, setBatchDesc] = useState('');
   const [batchWeight, setBatchWeight] = useState('20');
@@ -91,9 +95,11 @@ export function B2BCabinetPage() {
   }, [loadB2B]);
 
   const handleQuickBox = async (presetKey: string) => {
+    if (busy || !quickBoxAccepted) return;
     setBusy(true);
     try {
-      const created = await b2bApi.createQuickBox(presetKey);
+      const created = await b2bApi.createQuickBox(presetKey, quickBoxAccepted);
+      setQuickBoxAccepted(false);
       await loadB2B();
       showMessage(`Бокс конца смены #${created.id} (${created.weight_kg} кг) опубликован на карте!`);
     } catch (err) {
@@ -105,9 +111,11 @@ export function B2BCabinetPage() {
 
   const handleBatchSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy || !batchAccepted) return;
     setBusy(true);
     try {
       await b2bApi.createBatch({
+        sender_liability_accepted: batchAccepted,
         title: batchTitle,
         description: batchDesc,
         weight_kg: batchWeight,
@@ -115,6 +123,7 @@ export function B2BCabinetPage() {
         expiry_info: batchExpiry,
         storage_conditions: batchStorage,
       });
+      setBatchAccepted(false);
       setBatchTitle('');
       setBatchDesc('');
       setBatchWeight('20');
@@ -179,10 +188,12 @@ export function B2BCabinetPage() {
   };
 
   const handlePosSimulate = async () => {
+    if (busy || !posAccepted) return;
     setBusy(true);
     try {
       const res = await b2bApi.syncPosLeftovers(posKey, {
         reference: `demo-shift-${crypto.randomUUID()}`,
+        sender_liability_accepted: posAccepted,
         items: [
           {
             name: 'POS: свежая выпечка',
@@ -198,6 +209,7 @@ export function B2BCabinetPage() {
           },
         ],
       });
+      setPosAccepted(false);
       await loadB2B();
       showMessage(`POS: созданы реальные заявки #${res.request_ids.join(', ')}. Они доступны на карте.`);
     } catch (err) {
@@ -267,6 +279,7 @@ export function B2BCabinetPage() {
 
   const curlSamplePayload = {
     reference: 'shift-2026-001',
+    sender_liability_accepted: true,
     items: [
       {
         name: 'Свежая выпечка',
@@ -290,13 +303,14 @@ export function B2BCabinetPage() {
             <p className="caption muted">
               Мгновенная публикация остатков смены на карту без заполнения анкеты.
             </p>
+            <SenderLiabilityConsent checked={quickBoxAccepted} onChange={setQuickBoxAccepted} disabled={busy} />
             {quickBoxes.length > 0 ? (
               <div className="quick-box-grid">
                 {quickBoxes.map(preset => (
                   <button
                     key={preset.key}
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !quickBoxAccepted}
                     className={`quick-box-btn ${preset.tone === 'amber' ? 'quick-box-btn--amber' : ''}`}
                     data-testid={preset.test_id}
                     onClick={() => {
@@ -460,7 +474,8 @@ export function B2BCabinetPage() {
                   required
                 />
               </label>
-              <Button type="submit" disabled={busy}>
+              <SenderLiabilityConsent checked={batchAccepted} onChange={setBatchAccepted} disabled={busy} />
+              <Button type="submit" disabled={busy || !batchAccepted}>
                 Опубликовать партию
               </Button>
             </form>
@@ -583,9 +598,10 @@ export function B2BCabinetPage() {
               Отозвать ключ
             </Button>
             <pre className="code curl-example">{curlSnippet}</pre>
+            <SenderLiabilityConsent checked={posAccepted} onChange={setPosAccepted} disabled={busy} />
             <Button
               icon="upload"
-              disabled={busy || !posKey}
+              disabled={busy || !posKey || !posAccepted}
               onClick={() => {
                 void handlePosSimulate();
               }}

@@ -22,7 +22,7 @@ def send_notification(log_id):
             log.attempts += 1
             try:
                 response = requests.post(f'https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage',
-                    json={'chat_id': log.user.telegram_chat_id, 'text': log.text}, timeout=10)
+                    json={'chat_id': log.user.telegram_chat_id, 'text': log.recipient_text}, timeout=10)
                 ok = response.ok and response.json().get('ok')
                 log.status = 'sent' if ok else ('failed' if response.status_code in [400, 401, 403] else 'retry')
                 log.error = '' if ok else f'telegram_http_{response.status_code}'

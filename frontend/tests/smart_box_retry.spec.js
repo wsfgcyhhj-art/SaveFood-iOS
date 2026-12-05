@@ -136,6 +136,7 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
   expect(sizeKb).toBeGreaterThan(0);
   expect(sizeKb).toBeLessThan(300);
 
+  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByTestId('smart-box-submit').click();
 
   await expect(page.getByTestId('retry-banner')).toBeVisible();
@@ -145,7 +146,7 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
   await page.getByTestId('retry-button').click();
 
   await expect(page.getByTestId('smart-box-verdict')).toContainText('Открыт Бокс №1 — Для людей');
-  await expect(page.getByTestId('smart-box-verdict')).toContainText('+60 баллов');
+  await expect(page.getByTestId('smart-box-verdict')).not.toContainText('+60 баллов');
   expect(scanAttempt).toBe(2);
   expect(uploadedBytes).toBeLessThan(310 * 1024);
 
@@ -153,6 +154,7 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
     window.__noReloadFlag = true;
   });
   await page.getByTestId('smart-box-scan-again').click();
+  await expect(page.getByRole('checkbox', { name: /Я подтверждаю/ })).not.toBeChecked();
   await expect(page.getByTestId('smart-box-upload')).toBeVisible();
   const survived = await page.evaluate(() => Boolean(window.__noReloadFlag));
   expect(survived).toBe(true);
@@ -590,6 +592,7 @@ test('smart box compresses photo <=140KB and ignores late response after timeout
   expect(sizeKb).toBeGreaterThan(0);
   expect(sizeKb).toBeLessThanOrEqual(140);
 
+  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByTestId('smart-box-submit').click();
 
   await expect(page.getByTestId('retry-banner')).toBeVisible();
