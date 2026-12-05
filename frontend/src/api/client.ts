@@ -14,16 +14,19 @@ const REFRESH_KEY = 'savefood.refresh';
 export class ApiError extends Error {
   readonly status: number;
   readonly kind: NetworkErrorKind;
+  readonly body?: unknown;
 
   constructor(
     message: string,
     status: number,
     kind: NetworkErrorKind = classifyHttpStatus(status),
+    body?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.kind = kind;
+    this.body = body;
   }
 }
 
@@ -256,6 +259,7 @@ export async function apiRequest<T>(
         extractErrorMessage(data, response.status),
         response.status,
         classifyHttpStatus(response.status),
+        data,
       );
     }
 

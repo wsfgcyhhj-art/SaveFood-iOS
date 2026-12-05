@@ -12,10 +12,12 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.throttling import ScopedRateThrottle
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.parsers import JSONParser
 from rest_framework_simplejwt.tokens import RefreshToken
 from drf_spectacular.utils import extend_schema, inline_serializer
 
+from .google_auth import resolve_google_user, verified_claims
 from .tasks import send_otp_email_task
 from .serializers import (
     RegisterSerializer,
@@ -25,6 +27,9 @@ from .serializers import (
     ChangePasswordSerializer,
     SendOTPSerializer,
     GoogleRedirectSerializer,
+    AuthConfigSerializer,
+    GoogleSignInSerializer,
+    GoogleSignInResponseSerializer,
     VerifyEmailSerializer,
     ForgotPasswordSerializer,
     ResetPasswordSerializer,
@@ -58,6 +63,12 @@ class AuthViewSet(viewsets.GenericViewSet):
         elif self.action == 'reset_password':
             return ResetPasswordSerializer
         return super().get_serializer_class()
+
+    @extend_schema(responses={200: AuthConfigSerializer})
+    @action(detail=False, methods=['get'], authentication_classes=[], throttle_classes=[])
+    def config(self, request):
+        client_id = settings.GOOGLE_CLIENT_ID or ''
+        return Response({'google_client_id': client_id, 'google_auth_enabled': bool(client_id)})
 
     @action(detail=False, methods=['post'])
     def register(self, request):
@@ -307,11 +318,30 @@ class SendOTPView(APIView):
 
 
 @extend_schema(tags=['Auth'])
-class GoogleRedirectView(APIView):
+class GoogleAuthView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
     permission_classes = [AllowAny]
     serializer_class = GoogleRedirectSerializer
+
+    parser_classes = [JSONParser]
+
+    @extend_schema(request=GoogleSignInSerializer, responses={200: GoogleSignInResponseSerializer})
+    def post(self, request):
+        if not settings.GOOGLE_CLIENT_ID:
+            raise serializers.ValidationError({'detail': 'Вход через Google пока недоступен.'})
+        serializer = GoogleSignInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        claims = verified_claims(data['credential'], settings.GOOGLE_CLIENT_ID)
+        user, created = resolve_google_user(claims, data['role'], data['terms_accepted'])
+        refresh = RefreshToken.for_user(user)
+        return Response({
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+            'user': UserProfileSerializer(user, context={'request': request}).data,
+            'is_new_user': created,
+        })
 
     @extend_schema(responses={200: GoogleRedirectSerializer})
     def get(self, request):
@@ -365,39 +395,15 @@ class GoogleLoginView(APIView):
                 },
                 timeout=10,
             )
-            token_data = token_response.json()
-            access_token = token_data.get('access_token')
-
-            if not access_token:
+            token_response.raise_for_status()
+            credential = token_response.json().get('id_token')
+            if not credential:
                 return redirect(frontend_login)
-
-            user_info = requests.get(
-                'https://www.googleapis.com/oauth2/v3/userinfo',
-                headers={'Authorization': f'Bearer {access_token}'},
-                timeout=10,
-            ).json()
-
-        except (requests.RequestException, ValueError):
+            claims = verified_claims(credential, settings.GOOGLE_OAUTH_CLIENT_ID)
+            user, _ = resolve_google_user(claims)
+        except (requests.RequestException, ValueError, APIException):
             return redirect(frontend_login)
 
-        email = user_info.get('email')
-        if not email or user_info.get('email_verified') is not True:
-            return redirect(frontend_login)
-
-        full_name = f"{user_info.get('given_name', '')} {user_info.get('family_name', '')}".strip() or email
-        user, _ = User.objects.get_or_create(
-            email=email,
-            defaults={
-                'full_name': full_name,
-                'is_email_verified': True,
-            }
-        )
-
-        if not user.is_active:
-            return redirect(frontend_login)
-        if not user.is_email_verified:
-            user.is_email_verified = True
-            user.save(update_fields=['is_email_verified'])
         refresh = RefreshToken.for_user(user)
         return redirect(
             f"{settings.FRONTEND_URL}/auth/google/callback"

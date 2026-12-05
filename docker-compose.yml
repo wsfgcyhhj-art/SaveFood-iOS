@@ -36,6 +36,8 @@ services:
       - media_data:/app/media
     env_file:
       - .env
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     depends_on:
       db:
         condition: service_healthy

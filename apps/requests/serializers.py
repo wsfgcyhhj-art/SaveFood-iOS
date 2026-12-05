@@ -1,8 +1,11 @@
 import re
 from django.db import transaction
+from django.utils import timezone
 from decimal import Decimal
 from rest_framework import serializers
 
+from apps.base.fields import AcceptedConsentField, LIABILITY_REQUIRED
+from apps.users.permissions import is_verified_active_volunteer
 from apps.users.serializers import UserShortInfoSerializer
 from apps.dropoff_points.serializers import DropoffPointSerializer
 from .models import FoodRequest, FoodRequestPhoto, SuitabilityCategory, StorageRequirement
@@ -90,6 +93,7 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             'points_reward', 'points_awarded',
             'latitude', 'longitude', 'lat', 'lng', 'address',
             'status', 'accepted_at', 'picked_up_at', 'delivered_at',
+            'sender_liability_accepted', 'sender_liability_accepted_at',
             'delivery_photo', 'delivery_lat', 'delivery_lng', 'delivery_distance_m', 'gps_verified',
             'created_at', 'updated_at',
         ]
@@ -101,6 +105,7 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             'storage_requirement', 'safe_window_hours', 'estimated_portions',
             'points_reward', 'food_type', 'ai_category', 'ai_comment', 'final_category', 'dropoff_point',
             'created_at', 'updated_at',
+            'sender_liability_accepted', 'sender_liability_accepted_at',
         ]
 
     def to_representation(self, instance):
@@ -111,8 +116,9 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             user
             and user.is_authenticated
             and (
-                user.pk in (instance.donor_id, instance.volunteer_id)
-                or user.role in ('admin', 'manager')
+                user.pk == instance.donor_id
+                or (user.pk == instance.volunteer_id and instance.accepted_at and is_verified_active_volunteer(user))
+                or user.role == 'admin'
                 or user.is_staff
             )
         )
@@ -156,8 +162,12 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             attrs['estimated_portions'] = estimate_portions(category, float(weight))
         return attrs
 
+class FoodRequestCreateSerializer(FoodRequestSerializer):
+    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
+
     def create(self, validated_data):
         uploaded_photos = validated_data.pop('uploaded_photos', [])
+        validated_data['sender_liability_accepted_at'] = timezone.now()
 
         with transaction.atomic():
             food_request = FoodRequest.objects.create(**validated_data)

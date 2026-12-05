@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authApi } from '../api/auth.api';
 import { hasSession, setTokens, setUnauthorizedHandler } from '../api/client';
-import type { LoginPayload, RegisterPayload, User, UserRole } from '../types';
+import type { GoogleLoginPayload, LoginPayload, RegisterPayload, User, UserRole } from '../types';
 import { USER_ROLE } from '../types';
 import { useRouter } from './RouterContext';
 import { useToast } from './ToastContext';
@@ -11,6 +11,7 @@ interface AuthContextValue {
   loading: boolean;
   isAdmin: boolean;
   refreshUser: () => Promise<User | null>;
+  loginWithGoogle: (payload: GoogleLoginPayload) => Promise<User>;
   loginWithPassword: (payload: LoginPayload) => Promise<User>;
   registerAccount: (payload: RegisterPayload) => Promise<{ verified: boolean }>;
   loginWithDemo: (role: UserRole) => Promise<User>;
@@ -110,6 +111,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [navigateAfterLogin],
   );
 
+  const loginWithGoogle = useCallback(
+    async (payload: GoogleLoginPayload): Promise<User> => {
+      const { user: me, access, refresh } = await authApi.googleLogin(payload);
+      setTokens({ access, refresh });
+      setUser(me);
+      navigateAfterLogin(me, false);
+      return me;
+    },
+    [navigateAfterLogin],
+  );
+
   const registerAccount = useCallback(
     async (payload: RegisterPayload): Promise<{ verified: boolean }> => {
       const res = await authApi.register(payload);
@@ -151,11 +163,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: Boolean(user && (user.role === USER_ROLE.ADMIN || user.is_staff)),
       refreshUser,
       loginWithPassword,
+      loginWithGoogle,
       registerAccount,
       loginWithDemo,
       logout,
     }),
-    [user, loading, refreshUser, loginWithPassword, registerAccount, loginWithDemo, logout],
+    [user, loading, refreshUser, loginWithPassword, loginWithGoogle, registerAccount, loginWithDemo, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

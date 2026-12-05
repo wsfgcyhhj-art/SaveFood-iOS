@@ -109,6 +109,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
       await donor.getByLabel('Телефон').fill(donorPhone);
       await donor.getByLabel('Email', { exact: true }).fill(donorEmail);
       await donor.getByLabel('Пароль', { exact: true }).fill('Prod-pass-1234');
+      await donor.getByRole('checkbox', { name: /Я согласен/ }).check();
       await donor.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 
       await expect(donor.getByRole('heading', { name: 'Мои заявки', exact: true })).toBeVisible();
@@ -135,6 +136,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
       await expect(donor.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
 
       const createPromise = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
+      await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
       await donor.getByRole('button', { name: 'Опубликовать заявку', exact: true }).click();
       const createResp = await createPromise;
       expect(createResp.status()).toBe(201);
@@ -153,6 +155,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
       await volunteer.getByLabel('Телефон').fill(volPhone);
       await volunteer.getByLabel('Email', { exact: true }).fill(volEmail);
       await volunteer.getByLabel('Пароль', { exact: true }).fill('Prod-pass-1234');
+      await volunteer.getByRole('checkbox', { name: /Я согласен/ }).check();
       await volunteer.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 
       // Automatically returned to deep-linked request

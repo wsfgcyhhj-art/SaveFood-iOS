@@ -64,6 +64,7 @@ export interface BusinessAnalytics {
 }
 
 export interface BatchPayload {
+  sender_liability_accepted: boolean;
   title: string;
   description: string;
   weight_kg: string;

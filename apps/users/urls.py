@@ -8,7 +8,7 @@ from .views import (
     UserProfileViewSet,
     AdminUserViewSet,
     GoogleLoginView,
-    GoogleRedirectView,
+    GoogleAuthView,
     SendOTPView,
 )
 
@@ -28,7 +28,7 @@ class TaggedTokenRefreshView(TokenRefreshView):
 
 auth_urlpatterns = [
     path('token/refresh/', TaggedTokenRefreshView.as_view(), name='auth-token-refresh'),
-    path('google/', GoogleRedirectView.as_view(), name='auth-google-start'),
+    path('google/', GoogleAuthView.as_view(), name='auth-google-start'),
     path('google/redirect/', GoogleLoginView.as_view(), name='auth-google-callback'),
     path('send-code/', SendOTPView.as_view(), name='auth-send-code'),
     path('', include(auth_router.urls)),

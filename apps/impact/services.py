@@ -5,6 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.utils import timezone
 from apps.requests.models import FoodRequest
 from apps.requests.ai_service import calculate_points_reward, infer_food_safety
 from .models import Badge, UserBadge, NotificationLog, BusinessProfile, VolunteerPatronage
@@ -122,7 +123,6 @@ def format_request_notification(food, created=False):
     if len(description) > 300:
         description = description[:297] + '...'
     pickup_window = (food.pickup_time_window or 'По договорённости').strip()
-    phone = (food.contact_phone or getattr(food.donor, 'phone', '') or 'Не указан').strip()
     twogis_url = f'https://2gis.kg/bishkek/geo/{food.longitude},{food.latitude}'
     osm_url = (
         f'https://www.openstreetmap.org/?mlat={food.latitude}&mlon={food.longitude}'
@@ -135,7 +135,6 @@ def format_request_notification(food, created=False):
         f'Описание: {description}\n'
         f'Адрес: {food.address}\n'
         f'Окно забора: {pickup_window}\n'
-        f'Телефон отправителя: {phone}\n'
         f'Открыть заявку: {request_url}\n'
         f'Карта (2GIS): {twogis_url}\n'
         f'Карта (OSM): {osm_url}'
@@ -163,7 +162,8 @@ def patron_user_ids_for_food(food):
 
 
 def food_changed(food, created):
-    award_badges(food.donor)
+    if food.donor_id:
+        award_badges(food.donor)
     if food.volunteer_id:
         award_badges(food.volunteer)
     text = format_request_notification(food, created=created)
@@ -174,7 +174,7 @@ def food_changed(food, created):
         for user in volunteers:
             msg = f'⭐ ПРИОРИТЕТ (Ваше шефство)\n{text}' if user.pk in priority_ids else text
             notify(user, 'CREATED', msg, food)
-    elif food.status in ['ACCEPTED', 'PICKED_UP', 'DELIVERED']:
+    elif food.donor_id and food.status in ['ACCEPTED', 'PICKED_UP', 'DELIVERED']:
         notify(food.donor, food.status, text, food)
 
 
@@ -202,6 +202,7 @@ def create_batch(user, data):
     )
     return FoodRequest.objects.create(
         donor=user,
+        sender_liability_accepted_at=timezone.now(),
         **data,
         food_type=kind,
         ai_category=category,

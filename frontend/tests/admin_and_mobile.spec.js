@@ -88,6 +88,7 @@ for (const viewport of [
         const createdReq = await page.request.post('/api/v1/requests/', {
           headers: { Authorization: 'Bearer ' + donorToken },
           data: {
+            sender_liability_accepted: true,
             title: modTitle,
             description: 'Свежий домашний суп для проверки модерации',
             weight_kg: '2.50',
@@ -216,6 +217,7 @@ for (const viewport of [
         const quickRespPromise = page.waitForResponse(
           r => r.url().endsWith('/api/v1/business/quick-box/') && r.request().method() === 'POST',
         );
+        await page.getByTestId('b2b-quick-box').getByRole('checkbox').check();
         await page.getByTestId('quick-box-bakery').click();
         const quickResp = await quickRespPromise;
         expect(quickResp.status()).toBe(201);

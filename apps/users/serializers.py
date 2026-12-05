@@ -1,8 +1,11 @@
 import re
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from apps.base.fields import AcceptedConsentField, TERMS_REQUIRED
 
 User = get_user_model()
 PHONE_ALLOWED_RE = re.compile(r'^[+\d\s\-()]+$')
@@ -19,6 +22,7 @@ class DemoLoginSerializer(serializers.Serializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    terms_accepted = AcceptedConsentField(TERMS_REQUIRED, write_only=True)
     password = serializers.CharField(write_only=True, min_length=8)
     password2 = serializers.CharField(write_only=True, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
@@ -30,7 +34,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['email', 'full_name', 'phone', 'role', 'password', 'password2']
+        fields = ['email', 'full_name', 'phone', 'role', 'password', 'password2', 'terms_accepted']
 
     def validate_full_name(self, value):
         cleaned = (value or '').strip()
@@ -58,6 +62,8 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data.pop('password2', None)
+        validated_data.pop('terms_accepted')
+        validated_data['terms_accepted_at'] = timezone.now()
         password = validated_data.pop('password')
         role = validated_data.get('role') or User.Role.DONOR
         validated_data['role'] = role
@@ -104,11 +110,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'email', 'full_name', 'phone', 'role',
             'organization', 'organization_name', 'points_balance',
-            'is_verified', 'is_staff', 'avatar', 'is_email_verified', 'created_at',
+            'is_verified', 'is_staff', 'avatar', 'is_email_verified', 'terms_accepted_at', 'created_at',
         ]
         read_only_fields = [
             'id', 'email', 'role', 'organization', 'organization_name',
-            'points_balance', 'is_verified', 'is_staff', 'is_email_verified', 'created_at',
+            'points_balance', 'is_verified', 'is_staff', 'is_email_verified', 'terms_accepted_at', 'created_at',
         ]
 
 
@@ -155,6 +161,24 @@ class VerifyEmailSerializer(serializers.Serializer):
 
 class SendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField(help_text="Email на который будет отправлен код подтверждения")
+
+
+class AuthConfigSerializer(serializers.Serializer):
+    google_client_id = serializers.CharField(allow_blank=True)
+    google_auth_enabled = serializers.BooleanField()
+
+
+class GoogleSignInSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=8192, write_only=True)
+    role = serializers.ChoiceField(choices=PUBLIC_REGISTER_ROLE_CHOICES, default=User.Role.DONOR)
+    terms_accepted = serializers.BooleanField(required=False, default=False)
+
+
+class GoogleSignInResponseSerializer(serializers.Serializer):
+    access = serializers.CharField()
+    refresh = serializers.CharField()
+    user = UserProfileSerializer()
+    is_new_user = serializers.BooleanField()
 
 
 class GoogleRedirectSerializer(serializers.Serializer):

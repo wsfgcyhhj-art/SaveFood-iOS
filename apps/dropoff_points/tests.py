@@ -132,6 +132,20 @@ class SmartBoxTests(APITestCase):
         not_found = self.client.get('/api/v1/boxes/missing_box/')
         self.assertEqual(not_found.status_code, 404)
 
+    @patch('apps.dropoff_points.smart_box.analyze_food_with_gemini')
+    def test_scan_requires_sender_liability_before_opening_box(self, analyze):
+        for consent in ({}, {'sender_liability_accepted': False}):
+            response = self.client.post(
+                '/api/v1/boxes/station_01/scan/',
+                {'photo': make_test_image(), **consent},
+                format='multipart',
+            )
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn('sender_liability_accepted', response.data)
+        analyze.assert_not_called()
+        self.assertFalse(FoodRequest.objects.filter(dropoff_point=self.station).exists())
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+
     def test_scan_edible_guest_sets_redis_ttl_and_creates_request(self):
         with patch(
             'apps.dropoff_points.smart_box.analyze_food_with_gemini',
@@ -148,7 +162,7 @@ class SmartBoxTests(APITestCase):
         ):
             res = self.client.post(
                 '/api/v1/boxes/station_01/scan/',
-                {'photo': make_test_image(), 'description': 'Яблоки'},
+                {'sender_liability_accepted': True, 'photo': make_test_image(), 'description': 'Яблоки'},
                 format='multipart',
             )
 
@@ -164,6 +178,9 @@ class SmartBoxTests(APITestCase):
         self.assertEqual(self.fake_redis.ttl('box_cmd_queue:station_01'), 30)
 
         req = FoodRequest.objects.get(dropoff_point=self.station)
+        self.assertIsNone(req.donor_id)
+        self.assertTrue(req.sender_liability_accepted)
+        self.assertIsNotNone(req.sender_liability_accepted_at)
         self.assertEqual(req.status, FoodRequestStatus.CREATED)
         self.assertEqual(req.final_category, 'EDIBLE')
         self.assertFalse(req.points_awarded)
@@ -173,7 +190,7 @@ class SmartBoxTests(APITestCase):
     @override_settings(GEMINI_API_KEY='')
     def test_scan_closes_when_photo_cannot_be_verified(self):
         response = self.client.post(
-            '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+            '/api/v1/boxes/station_01/scan/', {'sender_liability_accepted': True, 'photo': make_test_image()}, format='multipart',
         )
         self.assertEqual(response.status_code, 503, response.data)
         self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
@@ -184,7 +201,7 @@ class SmartBoxTests(APITestCase):
             with self.subTest(description=description):
                 result = self.client.post(
                     '/api/v1/boxes/station_01/scan/',
-                    {'photo': make_test_image(), 'description': description},
+                    {'sender_liability_accepted': True, 'photo': make_test_image(), 'description': description},
                     format='multipart',
                 )
                 self.assertEqual(result.status_code, 200, result.data)
@@ -216,7 +233,7 @@ class SmartBoxTests(APITestCase):
         ):
             res = self.client.post(
                 '/api/v1/boxes/station_01/scan/',
-                {'photo': make_test_image()},
+                {'sender_liability_accepted': True, 'photo': make_test_image()},
                 format='multipart',
             )
 
@@ -244,7 +261,7 @@ class SmartBoxTests(APITestCase):
         ):
             res = self.client.post(
                 '/api/v1/boxes/station_01/scan/',
-                {'photo': make_test_image(), 'description': 'Очистки'},
+                {'sender_liability_accepted': True, 'photo': make_test_image(), 'description': 'Очистки'},
                 format='multipart',
             )
 
@@ -271,7 +288,7 @@ class SmartBoxTests(APITestCase):
         ):
             res = self.client.post(
                 '/api/v1/boxes/station_01/scan/',
-                {'photo': make_test_image()},
+                {'sender_liability_accepted': True, 'photo': make_test_image()},
                 format='multipart',
             )
 
@@ -287,7 +304,7 @@ class SmartBoxTests(APITestCase):
     def test_scan_unknown_station_returns_404(self):
         res = self.client.post(
             '/api/v1/boxes/unknown_station/scan/',
-            {'photo': make_test_image()},
+            {'sender_liability_accepted': True, 'photo': make_test_image()},
             format='multipart',
         )
         self.assertEqual(res.status_code, 404)
@@ -337,7 +354,7 @@ class SmartBoxTests(APITestCase):
 
         with patch('apps.dropoff_points.smart_box.analyze_food_with_gemini') as analyze:
             result = self.client.post(
-                '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+                '/api/v1/boxes/station_01/scan/', {'sender_liability_accepted': True, 'photo': make_test_image()}, format='multipart',
             )
             self.assertEqual(result.status_code, 409, result.data)
             analyze.assert_not_called()
@@ -361,7 +378,7 @@ class SmartBoxTests(APITestCase):
 
         with patch('apps.dropoff_points.smart_box.analyze_food_with_gemini', side_effect=analyze):
             result = self.client.post(
-                '/api/v1/boxes/station_01/scan/', {'photo': make_test_image()}, format='multipart',
+                '/api/v1/boxes/station_01/scan/', {'sender_liability_accepted': True, 'photo': make_test_image()}, format='multipart',
             )
         self.assertEqual(result.status_code, 409, result.data)
         self.assertFalse(FoodRequest.objects.filter(dropoff_point=self.station).exists())
@@ -649,7 +666,7 @@ class SmartBoxTests(APITestCase):
         ):
             res = self.client.post(
                 '/api/v1/boxes/station_01/scan/',
-                {'photo': make_test_image(), 'description': 'Плов'},
+                {'sender_liability_accepted': True, 'photo': make_test_image(), 'description': 'Плов'},
                 format='multipart',
             )
 

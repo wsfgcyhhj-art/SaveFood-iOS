@@ -59,6 +59,7 @@ class RequestPermissionsTests(APITestCase):
         payload = {'description': 'Овощные очистки для компоста', 'weight_kg': '3.00',
                    'latitude': '42.87', 'longitude': '74.59', 'address': 'Бишкек',
                    'contact_phone': '+996 555 123 456',
+                   'sender_liability_accepted': True,
                    'points_reward': 999999, 'points_awarded': True, 'reward_points': 999999,
                    'ai_category': 'EDIBLE', 'final_category': 'EDIBLE', 'ai_comment': 'hacked', 'food_type': 'hacked'}
         r = self.client.post('/api/v1/requests/', payload)
@@ -151,7 +152,7 @@ class RequestPermissionsTests(APITestCase):
     def test_public_registration_rejects_privileged_roles(self, send):
         for role in ['manager', 'admin', 'business', 'farmer']:
             r = self.client.post('/api/v1/auth/register/', {'email': role+'@example.test', 'full_name': 'Test',
-                'password': 'Strong-test-123', 'password2': 'Strong-test-123', 'role': role})
+                'password': 'Strong-test-123', 'password2': 'Strong-test-123', 'role': role, 'terms_accepted': True})
             self.assertEqual(r.status_code, 400, r.data)
             self.assertFalse(User.objects.filter(email=role+'@example.test').exists())
 
@@ -162,6 +163,7 @@ class RequestPermissionsTests(APITestCase):
             'phone': '+996 555 101 202',
             'role': 'donor',
             'password': 'Strong-test-123',
+            'terms_accepted': True,
         })
         self.assertEqual(donor_reg.status_code, 201, donor_reg.data)
         self.assertFalse(donor_reg.data['requires_email_verification'])
@@ -174,6 +176,7 @@ class RequestPermissionsTests(APITestCase):
             'phone': '+996 555 303 404',
             'role': 'volunteer',
             'password': 'Strong-test-123',
+            'terms_accepted': True,
         })
         self.assertEqual(vol_reg.status_code, 201, vol_reg.data)
         self.assertEqual(vol_reg.data['role'], 'volunteer')
@@ -192,6 +195,7 @@ class RequestPermissionsTests(APITestCase):
             'address': 'Бишкек, ул. Киевская 50',
             'pickup_time_window': 'Сегодня 19:00',
             'contact_phone': '+996 555 101 202',
+            'sender_liability_accepted': True,
         })
         self.assertEqual(created.status_code, 201, created.data)
         req_id = created.data['id']
@@ -383,6 +387,7 @@ class RequestPermissionsTests(APITestCase):
                     'title': 'Напитки', 'description': 'Напитки', 'weight_kg': '2.00',
                     'latitude': '42.874600', 'longitude': '74.569800',
                     'address': 'Бишкек, Чуй 120', 'contact_phone': '+996 555 123 456',
+                    'sender_liability_accepted': True,
                     'photo': SimpleUploadedFile('selfie2.png', image.getvalue(), content_type='image/png'),
                 }, format='multipart')
                 self.assertEqual(create_resp.status_code, 400, create_resp.data)
@@ -420,6 +425,7 @@ class RequestPermissionsTests(APITestCase):
             'longitude': '74.569800',
             'address': 'Бишкек, ул. Киевская 100',
             'pickup_time_window': 'Сегодня 18:00-20:00',
+            'sender_liability_accepted': True,
         }
         missing_phone = self.client.post('/api/v1/requests/', base_payload)
         self.assertEqual(missing_phone.status_code, 400)
@@ -442,7 +448,7 @@ class RequestPermissionsTests(APITestCase):
         self.assertIn('Домашний плов в контейнерах', log.text)
         self.assertIn('Бишкек, ул. Киевская 100', log.text)
         self.assertIn('Сегодня 18:00-20:00', log.text)
-        self.assertIn('+996 555 112 233', log.text)
+        self.assertNotIn('+996 555 112 233', log.text)
         self.assertIn(f'https://82.27.77.11.sslip.io/#request/{req_id}', log.text)
         self.assertIn('https://2gis.kg/bishkek/geo/74.569800,42.874600', log.text)
         self.assertIn('https://www.openstreetmap.org/?mlat=42.874600&mlon=74.569800', log.text)
@@ -545,6 +551,7 @@ class RequestPermissionsTests(APITestCase):
                         'longitude': '74.569800',
                         'address': 'Бишкек, Чуй 1',
                         'contact_phone': '+996 555 222 333',
+                        'sender_liability_accepted': True,
                         'photo': SimpleUploadedFile('buns2.png', image.getvalue(), content_type='image/png'),
                     },
                     format='multipart',
@@ -573,6 +580,7 @@ class RequestPermissionsTests(APITestCase):
             'longitude': '74.569800',
             'address': 'Бишкек, Чуй 120',
             'contact_phone': '+996 555 123 456',
+            'sender_liability_accepted': True,
         })
         self.assertEqual(create_resp.status_code, 400)
         self.assertEqual(FoodRequest.objects.count(), count_before)
@@ -614,6 +622,7 @@ class RequestPermissionsTests(APITestCase):
             'longitude': '74.569800',
             'address': 'Бишкек, Чуй 120',
             'contact_phone': '+996 555 123 456',
+            'sender_liability_accepted': True,
         })
         self.assertEqual(too_heavy.status_code, 400)
         self.assertIn('weight_kg', too_heavy.data)

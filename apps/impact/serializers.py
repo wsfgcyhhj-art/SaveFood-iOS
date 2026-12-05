@@ -1,5 +1,6 @@
 from decimal import Decimal
 from rest_framework import serializers
+from apps.base.fields import AcceptedConsentField, LIABILITY_REQUIRED
 from .models import BusinessProfile
 
 KINDS = ['hot_meals', 'bakery', 'salads', 'ingredients', 'recycling']
@@ -16,6 +17,7 @@ class BusinessSerializer(serializers.ModelSerializer):
 
 
 class BatchSerializer(serializers.Serializer):
+    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
     title = serializers.CharField(max_length=255)
     description = serializers.CharField(max_length=5000)
     weight_kg = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=10, max_value=100)
@@ -35,6 +37,7 @@ class POSItemSerializer(serializers.Serializer):
 
 
 class POSInputSerializer(serializers.Serializer):
+    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED, required=False)
     reference = serializers.CharField(max_length=100, help_text='Уникальный ID смены/чека; повтор безопасен')
     items = POSItemSerializer(many=True, min_length=1, max_length=100)
 
@@ -55,6 +58,7 @@ class POSOutputSerializer(serializers.Serializer):
 
 
 class QuickBoxSerializer(serializers.Serializer):
+    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
     preset = serializers.ChoiceField(choices=['bakery_box', 'hot_meals_box', 'farm_prep_box'])
 
 

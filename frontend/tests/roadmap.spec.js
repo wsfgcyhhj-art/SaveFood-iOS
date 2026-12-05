@@ -16,6 +16,7 @@ test('B2B batch, daily schedule, POS sync, certificate, badges and notification 
   await page.getByLabel('Приготовлено / годен до').fill('Сегодня');
   await page.getByLabel('Хранение партии').fill('В холодильнике');
   const created = page.waitForResponse(r => r.url().endsWith('/business/batches/') && r.request().method() === 'POST');
+  await page.locator('#batch-form').getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByRole('button', { name: 'Опубликовать партию', exact: true }).click();
   expect((await created).status()).toBe(201);
   await page.getByLabel('Окно забора ежедневно (Бишкек)').fill('22:30');
@@ -25,6 +26,7 @@ test('B2B batch, daily schedule, POS sync, certificate, badges and notification 
   await page.getByRole('button', { name: 'Сгенерировать POS API Key', exact: true }).click();
   await expect(page.getByTestId('pos-key')).toContainText('sf_pos_');
   const synced = page.waitForResponse(r => r.url().endsWith('/pos/sync-leftovers/'));
+  await page.locator('section').filter({ has: page.getByText('Отозвать ключ', { exact: true }) }).getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByRole('button', { name: 'Симулировать выгрузку с кассы (iiko / Poster)', exact: true }).click();
   const response = await synced;
   expect(response.status()).toBe(201);
@@ -63,7 +65,7 @@ test('farmer feed, map, fractions and daily capacity settings', async ({ page })
   await expect.poll(async () => Number(await page.getByLabel('Лимит приёма на сегодня, кг').inputValue())).toBe(testLimit);
   const demo = async role => (await (await page.request.post('/api/v1/auth/demo/', { data: { role } })).json()).access;
   const b2b = await demo('business');
-  const batch = await page.request.post('/api/v1/business/batches/', { headers: { Authorization: 'Bearer ' + b2b }, data: { title: 'E2E приёмка ' + Date.now(), description: 'Овощные очистки', weight_kg: 10, food_kind: 'recycling', expiry_info: 'Сегодня', storage_conditions: 'Отдельная тара' } });
+  const batch = await page.request.post('/api/v1/business/batches/', { headers: { Authorization: 'Bearer ' + b2b }, data: { sender_liability_accepted: true, title: 'E2E приёмка ' + Date.now(), description: 'Овощные очистки', weight_kg: 10, food_kind: 'recycling', expiry_info: 'Сегодня', storage_conditions: 'Отдельная тара' } });
   expect(batch.status()).toBe(201);
   const food = await batch.json();
   const volunteer = await demo('volunteer');

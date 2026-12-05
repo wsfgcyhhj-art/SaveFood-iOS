@@ -22,6 +22,7 @@ from .models import Badge, UserBadge, NotificationLog, BusinessProfile, FarmerPr
 from .serializers import (BusinessSerializer, BatchSerializer, POSInputSerializer,
                           FarmerSerializer, ReceiveSerializer, POSOutputSerializer,
                           QuickBoxSerializer, PatronageToggleSerializer)
+from apps.base.fields import LIABILITY_REQUIRED
 from .services import (award_badges, key_hash, new_pos_key, create_batch, notify,
                        B2B_QUICK_BOX_PRESETS, BISHKEK_DISTRICTS)
 from .authentication import POSKeyAuthentication
@@ -93,7 +94,7 @@ class TelegramLinkView(APIView):
         logs = NotificationLog.objects.filter(user=u)[:20]
         return Response({'connected': bool(u.telegram_chat_id), 'bot_configured': bool(settings.TELEGRAM_BOT_TOKEN),
             'url': url, 'expires_at': u.telegram_link_expires_at,
-            'notifications': [{'event': l.event, 'text': l.text, 'status': l.status, 'error': l.error,
+            'notifications': [{'event': l.event, 'text': l.recipient_text, 'status': l.status, 'error': l.error,
                                'created_at': l.created_at} for l in logs]})
 
     @extend_schema(request=None, responses={200: _response_schema})
@@ -214,6 +215,7 @@ class BusinessViewSet(viewsets.GenericViewSet):
         s.is_valid(raise_exception=True)
         preset = dict(B2B_QUICK_BOX_PRESETS[s.validated_data['preset']])
         preset.update(
+            sender_liability_accepted=s.validated_data['sender_liability_accepted'],
             address=profile.address,
             latitude=profile.latitude,
             longitude=profile.longitude,
@@ -301,9 +303,11 @@ class POSSyncView(APIView):
             if previous.payload_hash != digest:
                 return Response({'detail': 'Этот reference уже использован с другим содержимым.'}, status=409)
             return Response({'request_ids': previous.request_ids, 'replayed': True})
+        if 'sender_liability_accepted' not in values:
+            raise serializers.ValidationError({'sender_liability_accepted': LIABILITY_REQUIRED})
         ids = []
         for item in values['items']:
-            data = dict(item)
+            data = dict(item, sender_liability_accepted=values['sender_liability_accepted'])
             data['title'] = data.pop('name')
             if 'food_kind' not in data:
                 text = (data['title']+' '+data['description']).lower()

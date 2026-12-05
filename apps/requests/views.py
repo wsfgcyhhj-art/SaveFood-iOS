@@ -17,6 +17,7 @@ from apps.dropoff_points.models import DropoffPoint
 from .models import FoodRequest, FoodRequestStatus
 from .serializers import (
     FoodRequestSerializer,
+    FoodRequestCreateSerializer,
     FoodRequestPickupSerializer,
     FoodRequestDeliverSerializer,
     FoodAnalyzeInputSerializer,
@@ -72,6 +73,11 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
     ordering_fields = ['created_at', 'status', 'weight_kg', 'points_reward']
     ordering = ['-created_at']
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return FoodRequestCreateSerializer
+        return super().get_serializer_class()
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'map']:
@@ -153,7 +159,7 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
         input_serializer.is_valid(raise_exception=True)
 
         with transaction.atomic():
-            food_request = FoodRequest.objects.select_for_update().select_related('donor').get(pk=self.get_object().pk)
+            food_request = FoodRequest.objects.select_for_update(of=('self',)).select_related('donor').get(pk=self.get_object().pk)
             if food_request.donor_id == request.user.pk:
                 raise PermissionDenied('Нельзя подтвердить забор собственной заявки.')
             if food_request.status != FoodRequestStatus.ACCEPTED:
@@ -177,7 +183,7 @@ class FoodRequestViewSet(viewsets.ModelViewSet):
             food_request.status = FoodRequestStatus.PICKED_UP
             food_request.picked_up_at = timezone.now()
 
-            if not food_request.points_awarded:
+            if not food_request.points_awarded and food_request.donor_id:
                 donor = food_request.donor
                 donor.points_balance = F('points_balance') + food_request.points_reward
                 donor.save(update_fields=['points_balance'])

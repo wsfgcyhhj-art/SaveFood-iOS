@@ -246,6 +246,10 @@ export function RequestDetailPage() {
               </BadgePill>
             </div>
             <StatusLine status={food.status} />
+            <div className="liability-note">
+              <Icon name="shield-check" size="small" />
+              <p>Ответственность за качество и свежесть продуктов несёт отправитель. Осмотрите партию перед передачей.</p>
+            </div>
             <p>{food.description}</p>
             <div className="detail-meta">
               <div className="detail-meta-row">

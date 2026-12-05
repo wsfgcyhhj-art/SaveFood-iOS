@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.base.fields import AcceptedConsentField, LIABILITY_REQUIRED
 from apps.impact.services import notify
 from apps.requests.ai_service import analyze_food_with_gemini, calculate_points_reward
 from apps.requests.models import FoodRequest, FoodRequestStatus
@@ -107,16 +108,6 @@ def _station_full_response():
     )
 
 
-def _resolve_smart_box_donor(user):
-    if user is not None and getattr(user, 'is_authenticated', False):
-        return user
-    return (
-        User.objects.filter(email='donor@demo.savefood.test', is_active=True).first()
-        or User.objects.filter(role='donor', is_active=True).order_by('id').first()
-        or User.objects.filter(is_active=True).order_by('id').first()
-    )
-
-
 class SmartBoxStationOutputSerializer(serializers.Serializer):
     box_id = serializers.CharField()
     name = serializers.CharField()
@@ -128,6 +119,7 @@ class SmartBoxStationOutputSerializer(serializers.Serializer):
 
 
 class SmartBoxScanInputSerializer(serializers.Serializer):
+    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
     photo = serializers.ImageField(required=True, help_text='Фотография продукта с камеры телефона')
     description = serializers.CharField(
         required=False,
@@ -293,32 +285,30 @@ class SmartBoxScanView(APIView):
                 station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
                 if _station_is_full(station):
                     return _station_full_response()
-                donor = _resolve_smart_box_donor(getattr(request, 'user', None))
-                if donor is not None:
-                    try:
-                        photo.seek(0)
-                    except Exception:
-                        pass
-                    FoodRequest.objects.create(
-                        donor=donor,
-                        dropoff_point=station,
-                        photo=photo,
-                        title=f'Эко-бокс {station.code}: {ai_result.get("food_type") or "Продукт"}'[:255],
-                        description=description or ai_result.get('ai_comment') or 'Сдано через умный эко-бокс',
-                        weight_kg=Decimal('1.00'),
-                        food_type=str(ai_result.get('food_type') or '')[:100],
-                        ai_category=raw_category,
-                        final_category=raw_category,
-                        ai_comment=str(ai_result.get('ai_comment') or ''),
-                        storage_requirement=str(ai_result.get('storage_requirement') or 'ROOM_TEMP'),
-                        safe_window_hours=int(ai_result.get('safe_window_hours') or 6),
-                        estimated_portions=int(ai_result.get('estimated_portions') or 0),
-                        points_reward=points_earned,
-                        contact_phone=getattr(donor, 'phone', '') or '',
-                        latitude=station.latitude,
-                        longitude=station.longitude,
-                        address=station.address,
-                    )
+                donor = request.user if request.user.is_authenticated else None
+                photo.seek(0)
+                FoodRequest.objects.create(
+                    donor=donor,
+                    sender_liability_accepted=serializer.validated_data['sender_liability_accepted'],
+                    sender_liability_accepted_at=timezone.now(),
+                    dropoff_point=station,
+                    photo=photo,
+                    title=f'Эко-бокс {station.code}: {ai_result.get("food_type") or "Продукт"}'[:255],
+                    description=description or ai_result.get('ai_comment') or 'Сдано через умный эко-бокс',
+                    weight_kg=Decimal('1.00'),
+                    food_type=str(ai_result.get('food_type') or '')[:100],
+                    ai_category=raw_category,
+                    final_category=raw_category,
+                    ai_comment=str(ai_result.get('ai_comment') or ''),
+                    storage_requirement=str(ai_result.get('storage_requirement') or 'ROOM_TEMP'),
+                    safe_window_hours=int(ai_result.get('safe_window_hours') or 6),
+                    estimated_portions=int(ai_result.get('estimated_portions') or 0),
+                    points_reward=points_earned,
+                    contact_phone=getattr(donor, 'phone', '') or '',
+                    latitude=station.latitude,
+                    longitude=station.longitude,
+                    address=station.address,
+                )
                 enqueue_box_command(box_id, command)
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))
@@ -468,7 +458,7 @@ class SmartBoxControlView(APIView):
                 now = timezone.now()
                 active_requests = list(
                     FoodRequest.objects
-                    .select_for_update()
+                    .select_for_update(of=('self',))
                     .select_related('donor')
                     .filter(
                         dropoff_point=station,
@@ -479,8 +469,8 @@ class SmartBoxControlView(APIView):
                     food_req.status = FoodRequestStatus.PICKED_UP
                     food_req.volunteer = request.user
                     food_req.picked_up_at = now
-                    if not food_req.points_awarded:
-                        if food_req.points_reward > 0 and food_req.donor_id:
+                    if not food_req.points_awarded and food_req.donor_id:
+                        if food_req.points_reward > 0:
                             User.objects.filter(pk=food_req.donor_id).update(
                                 points_balance=F('points_balance') + food_req.points_reward
                             )

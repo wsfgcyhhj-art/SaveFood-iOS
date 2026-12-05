@@ -98,7 +98,7 @@ class AdminFoodRequestSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         with transaction.atomic():
-            food = FoodRequest.objects.select_for_update().select_related('donor').get(pk=instance.pk)
+            food = FoodRequest.objects.select_for_update(of=('self',)).select_related('donor').get(pk=instance.pk)
             old_status = food.status
             for attr, value in validated_data.items():
                 setattr(food, attr, value)
@@ -119,7 +119,7 @@ class AdminFoodRequestSerializer(serializers.ModelSerializer):
 
             food.save()
 
-            if food.status == FoodRequestStatus.CANCELLED and old_status != FoodRequestStatus.CANCELLED:
+            if food.donor_id and food.status == FoodRequestStatus.CANCELLED and old_status != FoodRequestStatus.CANCELLED:
                 notify(
                     food.donor,
                     'CANCELLED',
