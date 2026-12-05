@@ -74,9 +74,8 @@ test('mismatched text and food photo shows mismatch warning and does not halluci
   await expect(page.getByTestId('mismatch-banner')).toContainText('Фото не совпадает с описанием');
   const verdictText = await page.locator('[data-screen="verdict"]').innerText();
   expect(verdictText).not.toContain('Напитки запечатаны');
-  await expect(page.getByRole('button', { name: 'Опубликовать заявку' })).toBeDisabled();
-  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await expect(page.getByRole('button', { name: 'Опубликовать заявку' })).toBeEnabled();
+  await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
 });
 
 test('publishing a valid request with phone resets the create form and opens directly via #request/<id>', async ({ browser }) => {
@@ -109,8 +108,10 @@ test('publishing a valid request with phone resets the create form and opens dir
     await expect(donor.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
 
     const created = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
-    await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
     await donor.getByRole('button', { name: 'Опубликовать заявку' }).click();
+    if (await donor.getByTestId('sender-liability-modal').isVisible()) {
+      await donor.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
+    }
     const resp = await created;
     expect(resp.status()).toBe(201);
     const food = await resp.json();

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { boxesApi } from '../api/boxes.api';
-import { ApiError, isAbortError } from '../api/client';
+import { ApiError, isAbortError, isSenderLiabilityError } from '../api/client';
 import { BadgePill } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
-import { SenderLiabilityConsent } from '../components/ui/LegalConsent';
+import { useSenderLiability } from '../components/ui/LegalConsent';
 import { Icon } from '../components/ui/Icon';
 import { RetryBanner } from '../components/ui/RetryBanner';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
@@ -45,7 +45,7 @@ export function SmartBoxScanPage() {
   const [stationLoading, setStationLoading] = useState(true);
   const [stationError, setStationError] = useState<unknown>(null);
 
-  const [liabilityAccepted, setLiabilityAccepted] = useState(false);
+  const { requestConsent, consentModal, consentLoading } = useSenderLiability(boxId);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [description, setDescription] = useState('');
@@ -157,7 +157,6 @@ export function SmartBoxScanPage() {
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.files?.[0];
     if (!raw) return;
-    setLiabilityAccepted(false);
     scanSeqRef.current += 1;
     scanAbortRef.current?.abort();
     setBusy(true);
@@ -171,8 +170,8 @@ export function SmartBoxScanPage() {
     }
   };
 
-  const submitScan = async (photoFile: File, desc: string) => {
-    if (!boxId || !liabilityAccepted) return;
+  const submitScan = async (photoFile: File, desc: string, consentRetry = false) => {
+    if (!boxId) return;
     const reqSeq = ++scanSeqRef.current;
     scanAbortRef.current?.abort();
     const controller = new AbortController();
@@ -185,7 +184,7 @@ export function SmartBoxScanPage() {
     try {
       const form = new FormData();
       form.set('photo', photoFile);
-      form.set('sender_liability_accepted', String(liabilityAccepted));
+      form.set('sender_liability_accepted', 'true');
       if (desc.trim()) {
         form.set('description', desc.trim());
       }
@@ -202,8 +201,13 @@ export function SmartBoxScanPage() {
       if (isStale() || isAbortError(err)) return;
       controller.abort();
       scanSeqRef.current += 1;
-      setScanError(err);
-      if (err instanceof ApiError && err.status === 409) void loadStation();
+      if (isSenderLiabilityError(err)) {
+        if (!consentRetry) requestConsent(() => void submitScan(photoFile, desc, true), true);
+        else showError(err);
+      } else {
+        setScanError(err);
+        if (err instanceof ApiError && err.status === 409) void loadStation();
+      }
       setBusy(false);
     } finally {
       if (mountedRef.current && scanSeqRef.current === reqSeq) {
@@ -242,7 +246,6 @@ export function SmartBoxScanPage() {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     if (fileInputRef.current) fileInputRef.current.value = '';
     setFile(null);
-    setLiabilityAccepted(false);
     setPreviewUrl('');
     setDescription('');
     setResult(null);
@@ -565,7 +568,7 @@ export function SmartBoxScanPage() {
               error={scanError}
               busy={busy}
               onRetry={() => {
-                if (file) void submitScan(file, description);
+                if (file) requestConsent(() => void submitScan(file, description));
               }}
             />
           )}
@@ -700,9 +703,9 @@ export function SmartBoxScanPage() {
                         type="button"
                         className="preset"
                         data-testid={`smart-box-preset-${preset.key}`}
-                        disabled={busy || scanUnavailable || !liabilityAccepted}
+                        disabled={busy || scanUnavailable || consentLoading}
                         onClick={() => {
-                          void handlePresetClick(preset);
+                          requestConsent(() => void handlePresetClick(preset));
                         }}
                       >
                         <img src={preset.image_url} alt={preset.label} />
@@ -714,9 +717,6 @@ export function SmartBoxScanPage() {
               )}
             </>
           )}
-          {showDonorScanner && !result && (
-            <SenderLiabilityConsent checked={liabilityAccepted} onChange={setLiabilityAccepted} disabled={busy} />
-          )}
         </div>
 
         {showDonorScanner && !result && (
@@ -724,17 +724,18 @@ export function SmartBoxScanPage() {
             <Button
               icon={busy ? 'loader-circle' : 'sparkles'}
               iconSize={busy ? 'spinner' : ''}
-              disabled={busy || !file || scanUnavailable || !liabilityAccepted}
+              disabled={busy || !file || scanUnavailable || consentLoading}
               loading={busy}
               data-testid="smart-box-submit"
               onClick={() => {
-                if (file) void submitScan(file, description);
+                if (file) requestConsent(() => void submitScan(file, description));
               }}
             >
               {busy ? 'ИИ анализирует продукт…' : 'Сканировать и открыть бокс'}
             </Button>
           </footer>
         )}
+        {consentModal}
       </article>
     </div>
   );

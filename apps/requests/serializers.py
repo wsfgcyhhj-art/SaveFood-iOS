@@ -4,7 +4,7 @@ from django.utils import timezone
 from decimal import Decimal
 from rest_framework import serializers
 
-from apps.base.fields import AcceptedConsentField, LIABILITY_REQUIRED
+from apps.base.fields import SenderLiabilityMixin
 from apps.users.permissions import is_verified_active_volunteer
 from apps.users.serializers import UserShortInfoSerializer
 from apps.dropoff_points.serializers import DropoffPointSerializer
@@ -162,8 +162,8 @@ class FoodRequestSerializer(serializers.ModelSerializer):
             attrs['estimated_portions'] = estimate_portions(category, float(weight))
         return attrs
 
-class FoodRequestCreateSerializer(FoodRequestSerializer):
-    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
+class FoodRequestCreateSerializer(SenderLiabilityMixin, FoodRequestSerializer):
+    sender_liability_accepted = serializers.BooleanField(required=False)
 
     def create(self, validated_data):
         uploaded_photos = validated_data.pop('uploaded_photos', [])

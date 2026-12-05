@@ -1,4 +1,7 @@
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { Button } from './Button';
+import { Modal } from './Modal';
 
 export function TermsLink({ children = 'Условия использования' }: { children?: ReactNode }) {
   return <a href="/#terms" target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -46,4 +49,56 @@ export function SenderLiabilityConsent(props: ConsentProps) {
       за состояние продуктов. Я согласен с
     </ConsentCheckbox>
   );
+}
+
+const LIABILITY_KEY = 'savefood_liability_accepted';
+const acceptedInMemory = new Set<string>();
+
+export function useSenderLiability(scope: string) {
+  const { user, loading } = useAuth();
+  const key = user ? `${LIABILITY_KEY}:${user.id}` : LIABILITY_KEY;
+  const [pending, setPending] = useState<(() => void) | null>(null);
+
+  useEffect(() => setPending(null), [key, scope]);
+
+  const requestConsent = (next: () => void, force = false) => {
+    if (loading) return;
+    let accepted = acceptedInMemory.has(key);
+    try {
+      accepted ||= localStorage.getItem(key) === '1';
+    } catch {
+      // Private mode can disable storage.
+    }
+    if (!force && (accepted || user?.terms_accepted_at || user?.liability_accepted_at)) next();
+    else setPending(() => next);
+  };
+
+  const confirm = () => {
+    if (!pending) return;
+    acceptedInMemory.add(key);
+    try {
+      localStorage.setItem(key, '1');
+    } catch {
+      // In-memory confirmation still applies for this session.
+    }
+    setPending(null);
+    pending();
+  };
+
+  const consentModal = (
+    <Modal
+      open={pending !== null}
+      onClose={() => setPending(null)}
+      ariaLabel="Ответственность отправителя"
+      testId="sender-liability-modal"
+      panelClassName="column"
+    >
+      <h3>Ответственность отправителя</h3>
+      <p>Вы отвечаете за качество и безопасность продуктов, которые передаёте.</p>
+      <p className="caption"><TermsLink>Условия использования</TermsLink></p>
+      <Button onClick={confirm}>Подтверждаю ответственность за продукты</Button>
+    </Modal>
+  );
+
+  return { requestConsent, consentModal, consentLoading: loading };
 }

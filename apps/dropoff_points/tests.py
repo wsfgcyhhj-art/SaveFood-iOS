@@ -141,10 +141,32 @@ class SmartBoxTests(APITestCase):
                 format='multipart',
             )
             self.assertEqual(response.status_code, 400, response.data)
-            self.assertIn('sender_liability_accepted', response.data)
+            self.assertEqual(response.data['code'], ['sender_liability_required'])
         analyze.assert_not_called()
         self.assertFalse(FoodRequest.objects.filter(dropoff_point=self.station).exists())
         self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), [])
+
+    @patch('apps.dropoff_points.smart_box.analyze_food_with_gemini')
+    def test_authenticated_first_scan_persists_consent_even_on_rejected_photo(self, analyze):
+        self.client.force_authenticate(self.donor)
+        analyze.return_value = {'is_food': False, 'ai_category': 'NOT_FOOD'}
+        url = '/api/v1/boxes/station_01/scan/'
+        initial = self.client.post(url, {
+            'photo': make_test_image(), 'sender_liability_accepted': True,
+        }, format='multipart')
+        self.assertEqual(initial.status_code, 200, initial.data)
+        self.assertEqual(initial.data['ai_category'], 'not_food')
+        self.donor.refresh_from_db()
+        accepted_at = self.donor.liability_accepted_at
+        self.assertIsNotNone(accepted_at)
+
+        analyze.return_value = {'is_food': True, 'ai_category': 'EDIBLE', 'source': 'gemini'}
+        repeat = self.client.post(url, {'photo': make_test_image()}, format='multipart')
+        self.assertEqual(repeat.status_code, 200, repeat.data)
+        self.assertTrue(FoodRequest.objects.get(donor=self.donor).sender_liability_accepted)
+        self.assertEqual(self.fake_redis.lrange('box_cmd_queue:station_01', 0, -1), ['1'])
+        self.donor.refresh_from_db()
+        self.assertEqual(self.donor.liability_accepted_at, accepted_at)
 
     def test_scan_edible_guest_sets_redis_ttl_and_creates_request(self):
         with patch(

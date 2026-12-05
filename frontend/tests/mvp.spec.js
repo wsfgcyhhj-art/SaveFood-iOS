@@ -37,8 +37,10 @@ test('donor and volunteer complete delivery, earn points and redeem a decodable 
       await donor.getByRole('button', { name: 'Проверить через ИИ', exact: true }).click();
       await expect(donor.getByRole('heading', { name: 'Результат' })).toBeVisible();
       const created = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
-      await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
       await donor.getByRole('button', { name: 'Опубликовать заявку' }).click();
+      if (await donor.getByTestId('sender-liability-modal').isVisible()) {
+        await donor.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
+      }
       const response = await created;
       expect(response.status()).toBe(201);
       const food = await response.json();

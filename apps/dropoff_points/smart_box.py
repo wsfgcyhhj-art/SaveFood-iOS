@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.base.fields import AcceptedConsentField, LIABILITY_REQUIRED
+from apps.base.fields import SenderLiabilityMixin
 from apps.impact.services import notify
 from apps.requests.ai_service import analyze_food_with_gemini, calculate_points_reward
 from apps.requests.models import FoodRequest, FoodRequestStatus
@@ -118,8 +118,8 @@ class SmartBoxStationOutputSerializer(serializers.Serializer):
     pending_pickups_count = serializers.IntegerField()
 
 
-class SmartBoxScanInputSerializer(serializers.Serializer):
-    sender_liability_accepted = AcceptedConsentField(LIABILITY_REQUIRED)
+class SmartBoxScanInputSerializer(SenderLiabilityMixin, serializers.Serializer):
+    sender_liability_accepted = serializers.BooleanField(required=False)
     photo = serializers.ImageField(required=True, help_text='Фотография продукта с камеры телефона')
     description = serializers.CharField(
         required=False,
@@ -225,7 +225,7 @@ class SmartBoxScanView(APIView):
         station = _resolve_station(box_id)
         if _station_is_full(station):
             return _station_full_response()
-        serializer = SmartBoxScanInputSerializer(data=request.data)
+        serializer = SmartBoxScanInputSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
 
         photo = serializer.validated_data['photo']

@@ -136,10 +136,10 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
       await expect(donor.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
 
       const createPromise = donor.waitForResponse(r => r.url().endsWith('/api/v1/requests/') && r.request().method() === 'POST');
-      await donor.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
       await donor.getByRole('button', { name: 'Опубликовать заявку', exact: true }).click();
       const createResp = await createPromise;
       expect(createResp.status()).toBe(201);
+      await expect(donor.getByTestId('sender-liability-modal')).toHaveCount(0);
       const food = await createResp.json();
 
       // 3. Unauthenticated courier opens deep link /#request/<id> -> sees phone hidden -> registers as courier -> returns to request
