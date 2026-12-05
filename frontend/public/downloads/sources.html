@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SaveFood — поставщики, согласования, источники</title>
+<style>
+:root{
+  --ink:#0F1F17; --muted:#5E6F66; --line:#DCE7E0; --bg:#F4F8F5;
+  --green:#16A34A; --green-dark:#0E7A36; --card:#fff; --code:#0F1F17;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:32px;max-width:1320px;margin:0 auto;padding:28px 24px 80px}
+aside{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;font-weight:800;font-size:18px}
+.dot{width:12px;height:12px;border-radius:4px;background:var(--green)}
+.toc{display:flex;flex-direction:column;gap:2px;border-left:2px solid var(--line);padding-left:12px}
+.toc a{color:var(--muted);text-decoration:none;font-size:14px;padding:6px 8px;border-radius:8px}
+.toc a:hover{background:#E8F5EC;color:var(--green-dark)}
+.search{width:100%;margin:14px 0 18px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+  font-size:14px;background:#fff;outline:none}
+.search:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.12)}
+main{min-width:0}
+.hero{background:linear-gradient(150deg,#0F1F17,#0E7A36 140%);color:#F3F8F4;border-radius:22px;padding:34px 36px;margin-bottom:22px}
+.hero h1{margin:0 0 10px;font-size:34px;line-height:1.1;letter-spacing:-.02em}
+.hero p{margin:0;color:#CBDFD2;font-size:16px;max-width:70ch}
+.hero .meta{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+.pill{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:5px 12px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px 30px;margin-bottom:18px}
+.card h2{margin:0 0 14px;font-size:24px;letter-spacing:-.01em}
+.card h3{margin:26px 0 10px;font-size:17px;color:var(--green-dark);text-transform:uppercase;letter-spacing:.06em}
+p{margin:10px 0}
+ul{margin:10px 0 10px 20px;padding:0}
+li{margin:6px 0}
+code{background:#EEF4F0;padding:1px 5px;border-radius:6px;font-size:.92em}
+.code{position:relative;margin:14px 0}
+.code pre{margin:0;background:var(--code);color:#DDEBE2;border-radius:14px;padding:18px 18px;overflow:auto;font-size:13.5px;line-height:1.6}
+.code code{background:none;padding:0;color:inherit;font-size:inherit}
+.copy{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.12);color:#EAF6EE;border:1px solid rgba(255,255,255,.2);
+  border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+.copy:hover{background:rgba(255,255,255,.22)}
+.copy.done{background:var(--green);border-color:var(--green);color:#fff}
+.table-wrap{overflow:auto;margin:14px 0;border:1px solid var(--line);border-radius:14px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;background:#fff}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#F1F7F3;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+tr:last-child td{border-bottom:none}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}
+.mark{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:9px;vertical-align:middle}
+.mark.ok{background:#16A34A}
+.mark.warn{background:#E0B400}
+.badge.ok{background:#E8F5EC;color:#0E7A36}
+.badge.warn{background:#FFF6C9;color:#6B5200}
+.sep{border:none;border-top:1px solid var(--line);margin:22px 0}
+.hidden{display:none}
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr;padding:16px}
+  aside{position:static;max-height:none}
+  .hero{padding:26px}
+}
+@media print{
+  aside,.search,.copy{display:none!important}
+  .layout{display:block;padding:0}
+  .card{break-inside:avoid;box-shadow:none}
+  .hero{background:#0F1F17!important;-webkit-print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand"><span class="dot"></span>SaveFood · пакет поиска</div>
+    <input class="search" id="q" placeholder="Фильтр по тексту…" autocomplete="off">
+    <nav class="toc"><a href="#1-поставщики-в-китае">1. Поставщики в Китае</a><a href="#2-договор-с-мэрией-и-тц">2. Договор с мэрией и ТЦ</a><a href="#3-где-брать-реальные-данные-о-промышленной-эксплуатации">3. Где брать реальные данные о промышленной эксплуатации</a><a href="#4-чек-лист-проверки-поставщика-китай">4. Чек-лист проверки поставщика (Китай)</a><a href="#5-что-важно-проверить-в-новой-деке">5. Что важно проверить в новой деке</a></nav>
+  </aside>
+  <main>
+    <div class="hero">
+      <h1>SaveFood: поставщики, согласования и источники для промышленного цикла</h1>
+      <p>Поставщики в Китае, согласование с мэрией и ТЦ, источники для расчёта промышленной эксплуатации.</p>
+      <div class="meta">
+        <span class="pill">проверено 5 декабря 2026</span>
+        <span class="pill">EN · 中文 · RU</span>
+        <span class="pill">клик по «копировать» копирует запрос</span>
+      </div>
+    </div>
+    <section id="1-поставщики-в-китае" class="card"><h2>1. Поставщики в Китае</h2><h3>1.1 Где искать (по убыванию эффективности)</h3>
+<div class="table-wrap"><table><thead><tr><th>Площадка</th><th>Для чего</th><th>Особенность</th></tr></thead><tbody><tr><td><span class="mark ok" title="работает"></span> alibaba.com</td><td>готовые локеры, OEM, RFQ</td><td>английский, Trade Assurance, MOQ выше</td></tr><tr><td><span class="mark ok" title="работает"></span> made-in-china.com</td><td>фабрики металла и электроники</td><td>меньше перекупов, чем на Alibaba</td></tr><tr><td><span class="mark ok" title="работает"></span> 1688.com</td><td>тот же товар дешевле на 20–40%</td><td>только по-китайски, нужен агент-посредник</td></tr><tr><td><span class="mark warn" title="нестабильно"></span> globalsources.com</td><td>проверенные экспортёры</td><td>иногда отдаёт 429, нужен VPN</td></tr><tr><td><span class="mark ok" title="работает"></span> cantonfair.org.cn</td><td>выставка в Гуанчжоу, 2 раза в год</td><td>лучший способ увидеть фабрику</td></tr><tr><td>Alibaba RFQ</td><td>запрос цены сразу 10 фабрикам</td><td>см. шаблон в разделе 4</td></tr></tbody></table></div>
+<p><strong>Логика поиска:</strong> сначала ищем готовый корпус у производителей почтоматов (parcel locker), потом отдельно электронику — так дешевле, чем заказывать целиком под ключ.</p>
+<h3>1.2 Запросы по корпусу и готовому боксу</h3>
+<p>Английский (Alibaba, Made-in-China):</p>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>parcel locker manufacturer OEM
+smart locker cabinet customization
+metal locker with electronic lock supplier
+sheet metal enclosure fabrication custom
+outdoor steel cabinet IP54 custom size
+reverse vending machine manufacturer China</code></pre></div>
+<p>Китайский (1688, Taobao, Baidu — даёт заводы, которых нет на Alibaba):</p>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>智能快递柜 生产厂家
+自助储物柜 定制
+钣金加工 定制 机箱
+不锈钢 柜体 定做 户外
+电子锁 储物柜 厂家</code></pre></div>
+<p>Русский (для поиска посредников и отзывов):</p>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>производство почтоматов Китай под заказ
+постамат OEM Китай цена
+заказать металлический шкаф с замками Китай</code></pre></div>
+<h3>1.3 Запросы по электронике</h3>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>ESP32 controller board custom design manufacturer
+PCB assembly Shenzhen prototype 10 pcs
+SMT 贴片 加工 小批量
+HC-SR04 ultrasonic sensor factory
+12V electric cabinet lock solenoid manufacturer
+servo MG996R wholesale supplier
+称重传感器 HX711 模块 厂家</code></pre></div>
+<p>Важно: для прототипа хватит 10–50 плат, для серии — 500+. Китайские фабрики берут малые партии при заказе с монтажом (PCBA), а не только плат.</p>
+<h3>1.4 Запросы по сертификации и логистике</h3>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>EAC certification Kyrgyzstan customs union
+ТР ТС 004/2011 низковольтное оборудование сертификат
+ТР ТС 020/2011 электромагнитная совместимость сертификация
+доставка Китай Кыргызстан сборный груз Бишкек
+China Kyrgyzstan railway Khorgos Alashankou cargo</code></pre></div>
+<hr class="sep"></section><section id="2-договор-с-мэрией-и-тц" class="card"><h2>2. Договор с мэрией и ТЦ</h2><h3>2.1 С кем и о чём договариваться в Бишкеке</h3>
+<div class="table-wrap"><table><thead><tr><th>Вопрос</th><th>Кто решает</th><th>Документ</th></tr></thead><tbody><tr><td>Размещение бокса на улице/в парке</td><td>мэрия Бишкека, акимат района, Департамент муниципального имущества</td><td>договор аренды земельного участка или муниципального имущества</td></tr><tr><td>Внешний вид и место</td><td>Главное управление архитектуры и градостроительства</td><td>согласование эскиза, схема размещения</td></tr><tr><td>Санитарные требования к сбору еды</td><td>ЦГСЭН (Центр госсанэпиднадзора)</td><td>санитарно-эпидемиологическое заключение</td></tr><tr><td>Вывоз и утилизация отходов</td><td>мэрия, лицензированный перевозчик</td><td>договор на вывоз/переработку</td></tr><tr><td>Размещение в ТЦ</td><td>управляющая компания ТЦ</td><td>договор аренды площади или о сотрудничестве</td></tr><tr><td>Электричество и доступ</td><td>собственник/управляющая компания</td><td>договор на электроснабжение</td></tr></tbody></table></div>
+<p><strong>Порядок действий (реалистичный путь для пилота):</strong></p>
+<ul><li>Письмо в мэрию с описанием пилота: 3–5 боксов, срок, социальный эффект, бесплатно для города.</li><li>Получить схему размещения и согласование архитектуры.</li><li>Договор на безвозмездное пользование или краткосрочную аренду (пилот на 6–12 месяцев).</li><li>Санитарное заключение — до установки, а не после.</li><li>Договор с переработчиком/фермой на вывоз органики.</li></ul>
+<p><strong>Для ТЦ проще:</strong> коммерческая аренда 2–4 м² в зоне парковки или у входа, письмо-согласие управляющей компании, отдельный договор на электричество. Это быстрее, чем муниципальный участок, и подходит для первых точек.</p>
+<h3>2.2 Поисковые запросы (КР)</h3>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>мэрия Бишкека порядок размещения нестационарных торговых объектов
+правила благоустройства города Бишкек постановление
+департамент муниципального имущества мэрии Бишкека аренда
+схема размещения нестационарных объектов Бишкек
+ЦГСЭН Кыргызстан санитарные требования сбор пищевых отходов
+утилизация пищевых отходов Кыргызстан лицензия
+договор аренды площади в торговом центре Бишкек образец</code></pre></div>
+<p>С операторами (сужают выдачу до документов):</p>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>site:meria.kg размещение объектов
+site:meria.kg аренда муниципального имущества
+site:zakupki.gov.kg аренда помещения Бишкек
+filetype:pdf правила благоустройства Бишкек
+filetype:docx договор аренды нежилого помещения Кыргызстан</code></pre></div>
+<hr class="sep"></section><section id="3-где-брать-реальные-данные-о-промышленной-эксплуатации" class="card"><h2>3. Где брать реальные данные о промышленной эксплуатации</h2><p>Это то, что нужно, чтобы посчитать жизненный цикл, а не придумать его.</p>
+<h3>3.1 Нормативная база</h3>
+<div class="table-wrap"><table><thead><tr><th>Источник</th><th>Что даёт</th><th>Статус</th></tr></thead><tbody><tr><td>cbd.minjust.gov.kg</td><td>официальные НПА КР (законы, постановления)</td><td><span class="mark warn" title="нестабильно"></span> не открывается с части сетей, пробуй через кэш Google</td></tr><tr><td><span class="mark ok" title="работает"></span> kenesh.kg</td><td>Жогорку Кенеш, тексты законов</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> meria.kg</td><td>постановления мэрии, правила благоустройства</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> zakupki.gov.kg</td><td>госзакупки: цены на аренду, обслуживание, вывоз</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> eec.eaeunion.org</td><td>техрегламенты ЕАЭС (ТР ТС)</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> stat.gov.kg</td><td>статистика по отходам и торговле</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> cci.kg</td><td>Торгово-промышленная палата КР, поиск партнёров</td><td>200</td></tr><tr><td><span class="mark ok" title="работает"></span> invest.gov.kg</td><td>инвестиционный портал, контакты для пилотов</td><td>200</td></tr></tbody></table></div>
+<h3>3.2 Аналоги для изучения модели эксплуатации</h3>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>Too Good To Go annual report pdf
+OLIO food sharing impact report
+reverse vending machine operator business model
+parcel locker network operations cost per locker
+smart locker maintenance contract SLA</code></pre></div>
+<p>Ищи не презентации, а <strong>годовые отчёты и кейсы операторов</strong>: там есть uptime, стоимость обслуживания, заполняемость.</p>
+<h3>3.3 Метрики, которые надо собрать на пилоте</h3>
+<ul><li>uptime бокса (часы работы / календарные);</li><li>средняя заполняемость (кг/неделя);</li><li>доля загрязнения (еда, которую пришлось выбросить);</li><li>стоимость одного вывоза;</li><li>MTBF (среднее время между поломками);</li><li>стоимость ТО на бокс в месяц.</li></ul>
+<p>Без этих шести цифр «промышленная эксплуатация» остаётся словами.</p>
+<hr class="sep"></section><section id="4-чек-лист-проверки-поставщика-китай" class="card"><h2>4. Чек-лист проверки поставщика (Китай)</h2><ul><li><strong>Возраст и профиль:</strong> на Made-in-China смотри год регистрации и «Main Products» — если фабрика делает всё от мебели до электроники, это перекуп.</li><li><strong>Видеозвонок с цеха</strong> — попроси показать линию и готовую продукцию с логотипом.</li><li><strong>Образец за свои деньги</strong> — 1 шт., даже если дорого. Это фильтр от 70% посредников.</li><li><strong>Оплата:</strong> Trade Assurance или 30% предоплата / 70% по фото готовой партии. Никаких 100% вперёд.</li><li><strong>Incoterms:</strong> FOB порт или DAP Бишкек. DAP дороже, но снимает головную боль с таможней.</li><li><strong>Сертификаты:</strong> CE/RoHS на электронику, паспорт материала на металл.</li><li><strong>MOQ:</strong> для корпуса реально 10–30 шт., для PCBA — 50–100.</li></ul>
+<h3>Шаблон RFQ (скопировать в Alibaba)</h3>
+<div class="code"><button class="copy" type="button">копировать</button><pre><code>Subject: RFQ — smart food locker, 10 units pilot + 100 units series
+
+We need a two-compartment smart locker for food collection.
+1. Enclosure: cold-rolled steel 1.5 mm, powder coated, IP54, outdoor,
+   size approx 900x600x1800 mm, two separate doors with electric locks.
+2. Electronics: ESP32-S3 controller, 2 x 12V solenoid locks,
+   2 x ultrasonic fill sensors, LED strip, 4G module.
+3. Control: REST API over HTTPS, QR on the front panel.
+4. Quantity: 10 pilot units, then 100 units if the pilot passes.
+5. Please quote: unit price FOB and DAP Bishkek, MOQ, lead time,
+   packing dimensions and weight, warranty terms.
+6. Please confirm: CE/RoHS certificates, ability to ship a paid sample
+   within 2 weeks.</code></pre></div>
+<hr class="sep"></section><section id="5-что-важно-проверить-в-новой-деке" class="card"><h2>5. Что важно проверить в новой деке</h2><p>В презентации стоит <strong>$150 за бокс</strong>. Это похоже на цену пустого металлического шкафа с замками, без электроники, датчиков, 4G и сборки. Если на защите спросят «из чего 150 долларов», нужна расшифровка: корпус $90–110 + электроника $40–60 + сборка $20–30 = уже $150–200, и это без запаса.</p>
+<p>Рекомендация: на слайде дать вилку «$150 корпус / $350–450 под ключ с электроникой и сборкой» — так цифра выдержит вопрос.</p></section>
+  </main>
+</div>
+<script>
+document.querySelectorAll('.copy').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var code = btn.parentElement.querySelector('code').innerText;
+    navigator.clipboard.writeText(code).then(function () {
+      btn.textContent = 'скопировано';
+      btn.classList.add('done');
+      setTimeout(function () { btn.textContent = 'копировать'; btn.classList.remove('done'); }, 1600);
+    }).catch(function () { btn.textContent = 'не вышло'; });
+  });
+});
+
+var q = document.getElementById('q');
+q.addEventListener('input', function () {
+  var needle = q.value.trim().toLowerCase();
+  document.querySelectorAll('main section').forEach(function (sec) {
+    var hit = !needle || sec.innerText.toLowerCase().indexOf(needle) !== -1;
+    sec.classList.toggle('hidden', !hit);
+  });
+  document.querySelectorAll('.toc a').forEach(function (a) {
+    var target = document.getElementById(a.getAttribute('href').slice(1));
+    a.style.display = !target || target.classList.contains('hidden') ? 'none' : 'block';
+  });
+});
+</script>
+</body>
+</html>
