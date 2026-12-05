@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 BOX_CMD_TTL_SECONDS = 30
-SCAN_MAX_DISPATCH_SECONDS = 14.0
+SCAN_MAX_DISPATCH_SECONDS = 16.0
 
 CONTROL_ACTION_COMMANDS = {
     'open_both': 'O',
@@ -268,26 +268,32 @@ class SmartBoxScanView(APIView):
             box_label = 'Бокс №1 — Для людей'
             points_earned = int(ai_result.get('points_reward') or calculate_points_reward('EDIBLE', 1.0))
 
-        elapsed_s = time.monotonic() - started_at
-        if elapsed_s > SCAN_MAX_DISPATCH_SECONDS:
-            latency_ms = int(round(elapsed_s * 1000))
+        def late_scan_response():
+            elapsed_s = time.monotonic() - started_at
+            if elapsed_s < SCAN_MAX_DISPATCH_SECONDS:
+                return None
             logger.warning(
                 '[SMART_BOX] station=%s category=%s cmd=SKIPPED_TIMEOUT latency=%dms',
-                box_id, ai_category, latency_ms,
+                box_id, ai_category, round(elapsed_s * 1000),
             )
             return Response(
                 {'detail': 'Превышено время анализа фото. Повторите сканирование.'},
                 status=status.HTTP_504_GATEWAY_TIMEOUT,
             )
 
+        if (late := late_scan_response()) is not None:
+            return late
+
         if is_food:
             with transaction.atomic():
                 station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
                 if _station_is_full(station):
                     return _station_full_response()
+                if (late := late_scan_response()) is not None:
+                    return late
                 donor = request.user if request.user.is_authenticated else None
                 photo.seek(0)
-                FoodRequest.objects.create(
+                food_request = FoodRequest.objects.create(
                     donor=donor,
                     sender_liability_accepted=serializer.validated_data['sender_liability_accepted'],
                     sender_liability_accepted_at=timezone.now(),
@@ -309,6 +315,10 @@ class SmartBoxScanView(APIView):
                     longitude=station.longitude,
                     address=station.address,
                 )
+                if (late := late_scan_response()) is not None:
+                    food_request.photo.delete(save=False)
+                    transaction.set_rollback(True)
+                    return late
                 enqueue_box_command(box_id, command)
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))

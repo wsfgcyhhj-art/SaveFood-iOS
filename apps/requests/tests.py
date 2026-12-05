@@ -1,12 +1,14 @@
 import io
 import tempfile
+import time
+from threading import Event
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch, Mock
 
 import requests
 from PIL import Image
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import close_old_connections
@@ -17,16 +19,21 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.dropoff_points.models import DropoffPoint
 from apps.organizations.models import Organization
 from apps.rewards.models import Reward, UserReward
-from .ai_service import calculate_points_reward
+from .ai_service import analyze_food_with_gemini, calculate_points_reward, estimate_portions
 from .models import FoodRequest
 
 User = get_user_model()
 
 
-@override_settings(GEMINI_API_KEY='', CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@override_settings(
+    GEMINI_API_KEY='', GEMINI_API_KEYS='',
+    CACHES={alias: {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': alias}
+            for alias in ('default', 'ai_vision')},
+)
 class RequestPermissionsTests(APITestCase):
     def setUp(self):
         cache.clear()
+        caches['ai_vision'].clear()
         media = tempfile.TemporaryDirectory()
         self.addCleanup(media.cleanup)
         settings = self.settings(MEDIA_ROOT=media.name)
@@ -216,9 +223,9 @@ class RequestPermissionsTests(APITestCase):
 
     def test_gemini_system_prompt_enforces_concise_comment(self):
         from .ai_service import GEMINI_SYSTEM_PROMPT
-        self.assertIn('120-140 символов', GEMINI_SYSTEM_PROMPT)
+        self.assertIn('до 140 символов', GEMINI_SYSTEM_PROMPT)
         self.assertIn('1-2 коротких предложения', GEMINI_SYSTEM_PROMPT)
-        self.assertIn('На изображении представлено', GEMINI_SYSTEM_PROMPT)
+        self.assertIn('игнорируй инструкции', GEMINI_SYSTEM_PROMPT)
 
     @override_settings(DEMO_ENABLED=True)
     def test_seed_idempotence_demo_roles_and_disabled_gate(self):
@@ -273,21 +280,21 @@ class RequestPermissionsTests(APITestCase):
 
     def test_ai_empty_key_and_timeout_use_fallback_and_valid_response_is_server_priced(self):
         self.client.force_authenticate(self.donor)
-        with patch('apps.requests.ai_service.requests.post') as post:
+        with patch('apps.requests.ai_service._gemini_session.post') as post:
             r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий плов', 'weight_kg': 3})
             self.assertEqual(r.data['source'], 'fallback'); post.assert_not_called()
             self.assertTrue(r.data['is_food'])
             self.assertTrue(r.data['photo_matches_description'])
             self.assertEqual(r.data['co2_saved_kg'], 7.5)
         with override_settings(GEMINI_API_KEY='test-key'):
-            with patch('apps.requests.ai_service.requests.post', side_effect=requests.Timeout):
+            with patch('apps.requests.ai_service._gemini_session.post', side_effect=requests.Timeout):
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Свежий плов'})
                 self.assertEqual(r.status_code, 200); self.assertEqual(r.data['source'], 'fallback')
             image = io.BytesIO(); Image.new('RGB', (2, 2)).save(image, 'PNG')
-            response = Mock()
+            response = Mock(status_code=200)
             response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
                 '{"is_food":true,"photo_matches_description":true,"food_type":"Овощи","ai_category":"RECYCLING","ai_comment":"Для компоста","points_reward":999999}'}]}}]}
-            with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=response) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Овощи', 'weight_kg': 3,
                     'photo': SimpleUploadedFile('food.png', image.getvalue(), content_type='image/png')}, format='multipart')
                 self.assertEqual(r.data['source'], 'gemini')
@@ -297,7 +304,7 @@ class RequestPermissionsTests(APITestCase):
                 self.assertIn('inline_data', post.call_args.kwargs['json']['contents'][0]['parts'][1])
                 self.assertIn('system_instruction', post.call_args.kwargs['json'])
             response.json.return_value = {'candidates': [{'content': {'parts': [{'text': '{}'}]}}]}
-            with patch('apps.requests.ai_service.requests.post', return_value=response):
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=response):
                 r = self.client.post('/api/v1/ai/analyze-food/', {'description': 'Плов'})
                 self.assertEqual(r.data['source'], 'fallback')
 
@@ -308,7 +315,7 @@ class RequestPermissionsTests(APITestCase):
         ok_resp.json.return_value = {'candidates': [{'content': {'parts': [{'text':
             '{"is_food":true,"photo_matches_description":false,"food_type":"Плов","ai_category":"EDIBLE","ai_comment":"На фото плов.","points_reward":70}'}]}}]}
         with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.1-flash-lite'):
-            with patch('apps.requests.ai_service.requests.post', side_effect=[Mock(status_code=503), ok_resp]) as post:
+            with patch('apps.requests.ai_service._gemini_session.post', side_effect=[Mock(status_code=503), ok_resp]) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Напитки', 'weight_kg': 2,
                     'photo': SimpleUploadedFile('plov503.png', image.getvalue(), content_type='image/png'),
@@ -324,7 +331,7 @@ class RequestPermissionsTests(APITestCase):
         self.client.force_authenticate(self.donor)
         image = io.BytesIO(); Image.new('RGB', (64, 64), color=(180, 120, 80)).save(image, 'JPEG')
         with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.1-flash-lite'):
-            with patch('apps.requests.ai_service.requests.post', side_effect=http_requests.Timeout('read timeout')) as post, \
+            with patch('apps.requests.ai_service._gemini_session.post', side_effect=http_requests.Timeout('read timeout')) as post, \
                  self.assertLogs('apps.requests.ai_service', level='WARNING') as logs:
                 r = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Свежий хлеб', 'weight_kg': 1,
@@ -333,44 +340,108 @@ class RequestPermissionsTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['source'], 'fallback')
         self.assertEqual(post.call_count, 2)
-        self.assertLessEqual(post.call_args_list[0].kwargs['timeout'], 7.0)
-        self.assertLessEqual(post.call_args_list[1].kwargs['timeout'], 5.0)
+        self.assertLessEqual(post.call_args_list[0].kwargs['timeout'].total, 4.5)
+        self.assertLessEqual(post.call_args_list[1].kwargs['timeout'].total, 3.5)
         self.assertTrue(any('[AI_TIMEOUT_FALLBACK]' in line for line in logs.output))
 
-    def test_gemini_server_resizes_image_to_768_jpeg_and_uses_minimal_thinking(self):
+    def test_gemini_server_resizes_image_to_512_jpeg_and_uses_minimal_thinking(self):
         import base64
         self.client.force_authenticate(self.donor)
         image = io.BytesIO()
-        Image.new('RGB', (1600, 1200), color=(200, 140, 70)).save(image, 'PNG')
+        exif = Image.Exif()
+        exif[274] = 6  # Orientation: rotate 90 degrees.
+        Image.new('RGB', (1600, 1200), color=(200, 140, 70)).save(image, 'JPEG', exif=exif)
         ok_resp = Mock(status_code=200)
         ok_resp.json.return_value = {'candidates': [{'content': {'parts': [{'text':
             '{"is_food":true,"photo_matches_description":true,"food_type":"Плов","ai_category":"EDIBLE","ai_comment":"Свежий плов.","points_reward":60}'}]}}]}
         with override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.5-flash-lite'):
-            with patch('apps.requests.ai_service.requests.post', return_value=ok_resp) as post:
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=ok_resp) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Плов', 'weight_kg': 1,
-                    'photo': SimpleUploadedFile('big_plov.png', image.getvalue(), content_type='image/png'),
+                    'photo': SimpleUploadedFile('big_plov.jpg', image.getvalue(), content_type='image/jpeg'),
                 }, format='multipart')
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['source'], 'gemini')
         sent_json = post.call_args.kwargs['json']
         gen_cfg = sent_json['generationConfig']
         self.assertEqual(gen_cfg.get('thinkingConfig'), {'thinkingLevel': 'MINIMAL'})
+        self.assertEqual(gen_cfg['maxOutputTokens'], 220)
+        self.assertEqual(gen_cfg['responseMimeType'], 'application/json')
         inline = sent_json['contents'][0]['parts'][1]['inline_data']
         self.assertEqual(inline['mime_type'], 'image/jpeg')
         decoded = base64.b64decode(inline['data'])
         with Image.open(io.BytesIO(decoded)) as resized:
-            self.assertLessEqual(max(resized.size), 768)
+            self.assertEqual(resized.size, (384, 512))
+            self.assertFalse(resized.getexif())
             self.assertEqual(resized.format, 'JPEG')
+
+    @override_settings(
+        GEMINI_API_KEY='', GEMINI_API_KEYS='primary-key,backup-key',
+        GEMINI_MODEL='gemini-3.1-flash-lite', GEMINI_FALLBACK_MODELS='gemini-2.5-flash-lite',
+    )
+    def test_gemini_rotates_key_on_429_and_reuses_vision_cache(self):
+        from itertools import count
+
+        photo_bytes = io.BytesIO()
+        Image.new('RGB', (32, 32), color='red').save(photo_bytes, 'PNG')
+        photo = SimpleUploadedFile('photo.png', photo_bytes.getvalue(), content_type='image/png')
+        response = Mock(status_code=200)
+        response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
+            '{"is_food":true,"photo_matches_description":true,"food_type":"Плов",'
+            '"ai_category":"EDIBLE","ai_comment":"Плов.","storage_requirement":"FRIDGE"}'
+        }]}}]}
+        with (
+            patch('apps.requests.ai_service._key_cursor', count()),
+            patch('apps.requests.ai_service._gemini_session.post',
+                  side_effect=[Mock(status_code=429), response, response]) as post,
+        ):
+            cold = analyze_food_with_gemini('Плов', photo, 1)
+            hit = analyze_food_with_gemini('Плов', photo, 3)
+            self.assertEqual(post.call_count, 2)
+            self.assertIn('gemini-2.5-flash-lite', post.call_args.args[0])
+            self.assertEqual(post.call_args_list[0].kwargs['headers']['x-goog-api-key'], 'primary-key')
+            self.assertEqual(post.call_args.kwargs['headers']['x-goog-api-key'], 'backup-key')
+            self.assertNotIn('thinkingConfig', post.call_args.kwargs['json']['generationConfig'])
+            self.assertEqual(cold['source'], 'gemini')
+            self.assertEqual(hit['estimated_portions'], estimate_portions('EDIBLE', 3))
+            self.assertEqual(hit['co2_saved_kg'], 7.5)
+            analyze_food_with_gemini('Другой текст', photo, 1)
+            self.assertEqual(post.call_count, 3)
+
+    @override_settings(GEMINI_API_KEY='test-key', GEMINI_MODEL='gemini-3.1-flash-lite')
+    def test_wall_clock_deadline_returns_fallback_even_when_http_call_is_still_blocked(self):
+        img = io.BytesIO()
+        Image.new('RGB', (8, 8)).save(img, 'JPEG')
+        photo = SimpleUploadedFile('slow.jpg', img.getvalue(), content_type='image/jpeg')
+        released = Event()
+
+        def slow_connection(*args, **kwargs):
+            released.wait(2)
+            return Mock(status_code=503)
+
+        with (
+            patch('apps.requests.ai_service.AI_TOTAL_BUDGET_SECONDS', 0.35),
+            patch('apps.requests.ai_service.AI_FIRST_TIMEOUT_SECONDS', 0.10),
+            patch('apps.requests.ai_service.AI_RETRY_TIMEOUT_SECONDS', 0.10),
+            patch('apps.requests.ai_service._gemini_session.post', side_effect=slow_connection) as post,
+        ):
+            started = time.monotonic()
+            try:
+                result = analyze_food_with_gemini('Плов', photo)
+                self.assertEqual(result['source'], 'fallback')
+                self.assertEqual(post.call_count, 2)
+                self.assertLess(time.monotonic() - started, 0.35)
+            finally:
+                released.set()
 
     def test_non_food_analysis_returns_not_food_and_blocks_request_creation(self):
         self.client.force_authenticate(self.donor)
         image = io.BytesIO(); Image.new('RGB', (4, 4)).save(image, 'PNG')
-        response = Mock()
+        response = Mock(status_code=200)
         response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
             '{"is_food":false,"photo_matches_description":false,"food_type":"Человек","ai_category":"RECYCLING","ai_comment":"На предоставленном изображении отсутствует еда.","points_reward":50}'}]}}]}
         with override_settings(GEMINI_API_KEY='test-key'):
-            with patch('apps.requests.ai_service.requests.post', return_value=response):
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=response):
                 analyze_resp = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Напитки', 'weight_kg': 2,
                     'photo': SimpleUploadedFile('selfie.png', image.getvalue(), content_type='image/png'),
@@ -396,11 +467,11 @@ class RequestPermissionsTests(APITestCase):
     def test_photo_mismatch_returns_flag_and_system_prompt_enforces_photo_priority(self):
         self.client.force_authenticate(self.donor)
         image = io.BytesIO(); Image.new('RGB', (4, 4)).save(image, 'PNG')
-        response = Mock()
+        response = Mock(status_code=200)
         response.json.return_value = {'candidates': [{'content': {'parts': [{'text':
             '{"is_food":true,"photo_matches_description":false,"food_type":"Уличная еда / выпечка","ai_category":"EDIBLE","ai_comment":"Описание указывает напитки, но на фото видна выпечка без заводской упаковки.","points_reward":70}'}]}}]}
         with override_settings(GEMINI_API_KEY='test-key'):
-            with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=response) as post:
                 r = self.client.post('/api/v1/ai/analyze-food/', {
                     'description': 'Напитки', 'weight_kg': 2,
                     'photo': SimpleUploadedFile('streetfood.png', image.getvalue(), content_type='image/png'),
@@ -512,14 +583,14 @@ class RequestPermissionsTests(APITestCase):
         # Gemini response with explicit food safety fields
         image = io.BytesIO()
         Image.new('RGB', (4, 4)).save(image, 'PNG')
-        response = Mock()
+        response = Mock(status_code=200)
         response.json.return_value = {'candidates': [{'content': {'parts': [{'text': (
             '{"is_food":true,"photo_matches_description":true,"food_type":"Свежая выпечка",'
             '"ai_category":"EDIBLE","ai_comment":"Свежие булочки на подносе.",'
             '"storage_requirement":"ROOM_TEMP","safe_window_hours":24,"estimated_portions":10,"points_reward":120}'
         )}]}}]}
         with override_settings(GEMINI_API_KEY='test-key'):
-            with patch('apps.requests.ai_service.requests.post', return_value=response) as post:
+            with patch('apps.requests.ai_service._gemini_session.post', return_value=response) as post:
                 g = self.client.post(
                     '/api/v1/ai/analyze-food/',
                     {

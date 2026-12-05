@@ -16,6 +16,7 @@ function readEnvPositiveInt(raw: string | undefined, fallback: number): number {
 export const NETWORK_TIMEOUTS = {
   DEFAULT_MS: readEnvPositiveInt(import.meta.env.VITE_API_TIMEOUT_MS, 12000),
   AI_UPLOAD_MS: readEnvPositiveInt(import.meta.env.VITE_AI_UPLOAD_TIMEOUT_MS, 16000),
+  BOX_SCAN_MS: readEnvPositiveInt(import.meta.env.VITE_BOX_SCAN_TIMEOUT_MS, 22000),
   MEDIA_UPLOAD_MS: readEnvPositiveInt(import.meta.env.VITE_MEDIA_UPLOAD_TIMEOUT_MS, 16000),
 } as const;
 

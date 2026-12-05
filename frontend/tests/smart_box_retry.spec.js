@@ -513,7 +513,7 @@ test('smart box compresses photo <=140KB and ignores late response after timeout
   await page.addInitScript(() => {
     const origSetTimeout = window.setTimeout.bind(window);
     window.setTimeout = (fn, delay, ...args) => {
-      const nextDelay = delay === 16000 ? 350 : delay;
+      const nextDelay = delay === 22000 ? 350 : delay;
       return origSetTimeout(fn, nextDelay, ...args);
     };
   });

@@ -20,7 +20,7 @@ export const boxesApi = {
       method: 'POST',
       body,
       auth: hasSession(),
-      timeoutMs: NETWORK_TIMEOUTS.AI_UPLOAD_MS,
+      timeoutMs: NETWORK_TIMEOUTS.BOX_SCAN_MS,
       signal,
     });
   },
