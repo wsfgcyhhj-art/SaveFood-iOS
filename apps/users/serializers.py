@@ -110,11 +110,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'email', 'full_name', 'phone', 'role',
             'organization', 'organization_name', 'points_balance',
-            'is_verified', 'is_staff', 'avatar', 'is_email_verified', 'terms_accepted_at', 'created_at',
+            'is_verified', 'is_staff', 'avatar', 'is_email_verified', 'terms_accepted_at', 'liability_accepted_at', 'created_at',
         ]
         read_only_fields = [
             'id', 'email', 'role', 'organization', 'organization_name',
-            'points_balance', 'is_verified', 'is_staff', 'is_email_verified', 'terms_accepted_at', 'created_at',
+            'points_balance', 'is_verified', 'is_staff', 'is_email_verified', 'terms_accepted_at', 'liability_accepted_at', 'created_at',
         ]
 
 

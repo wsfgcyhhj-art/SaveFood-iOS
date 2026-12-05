@@ -14,6 +14,8 @@ export interface User {
   is_staff?: boolean;
   is_email_verified: boolean;
   avatar?: string | null;
+  terms_accepted_at?: string | null;
+  liability_accepted_at?: string | null;
   created_at: string;
 }
 

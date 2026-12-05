@@ -35,6 +35,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     });
 
     test('блокирует публикацию до явного подтверждения ответственности', async ({ page }) => {
+      await page.route('**/api/v1/users/me/', async route => {
+        const response = await route.fetch();
+        const user = await response.json();
+        await route.fulfill({ response, json: { ...user, terms_accepted_at: null, liability_accepted_at: null } });
+      });
       await page.goto('/#auth');
       await page.getByRole('button', { name: 'Отправитель', exact: true }).click();
       await expect(page).toHaveURL(/#create$/);
@@ -50,13 +55,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await page.getByRole('button', { name: 'Проверить через ИИ', exact: true }).click();
 
       const publish = page.getByRole('button', { name: 'Опубликовать заявку', exact: true });
-      const consent = page.getByRole('checkbox', { name: /Я подтверждаю/ });
-      await expect(consent).not.toBeChecked();
-      await expect(publish).toBeDisabled();
-      await consent.check();
+      await publish.click();
+      await expect(page.getByTestId('sender-liability-modal')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
       await expect(publish).toBeEnabled();
-      await consent.uncheck();
-      await expect(publish).toBeDisabled();
     });
 
     test('использует кнопку GIS, запрашивает согласие у нового пользователя и возвращает его к боксу', async ({ page }) => {

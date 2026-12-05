@@ -106,7 +106,22 @@ function getRefreshToken(): string | null {
   return refreshToken;
 }
 
+const SENDER_LIABILITY_MESSAGE = 'Подтвердите ответственность за продукты и повторите действие.';
+
+function isSenderLiabilityPayload(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if ('sender_liability_accepted' in data) return true;
+  if (!('code' in data)) return false;
+  const code = Array.isArray(data.code) ? data.code[0] : data.code;
+  return code === 'sender_liability_required';
+}
+
+export function isSenderLiabilityError(error: unknown): boolean {
+  return error instanceof ApiError && isSenderLiabilityPayload(error.body);
+}
+
 function extractErrorMessage(data: unknown, status: number): string {
+  if (isSenderLiabilityPayload(data)) return SENDER_LIABILITY_MESSAGE;
   if (!data || typeof data !== 'object') return `Ошибка ${status}`;
   if ('detail' in data) {
     if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;

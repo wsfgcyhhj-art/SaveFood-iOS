@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { isAbortError } from '../api/client';
+import { isAbortError, isSenderLiabilityError } from '../api/client';
 import { requestsApi } from '../api/requests.api';
 import { LocationPickerMap } from '../components/map/LocationPickerMap';
 import { CategoryBadge } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
-import { SenderLiabilityConsent } from '../components/ui/LegalConsent';
+import { useSenderLiability } from '../components/ui/LegalConsent';
 import { Icon } from '../components/ui/Icon';
 import { QrScannerModal } from '../components/ui/QrScannerModal';
 import { RetryBanner } from '../components/ui/RetryBanner';
@@ -36,7 +36,7 @@ export function DonorCreatePage() {
     resetDraft,
   } = useDonorDraft();
 
-  const [liabilityAccepted, setLiabilityAccepted] = useState(false);
+  const { requestConsent, consentModal, consentLoading } = useSenderLiability(routeName);
   const [busy, setBusy] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [retryError, setRetryError] = useState<unknown>(null);
@@ -120,12 +120,11 @@ export function DonorCreatePage() {
 
   const handleFormSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLiabilityAccepted(false);
     await runAnalyze(form, file);
   };
 
-  const handlePublish = async () => {
-    if (busy || (!editId && !liabilityAccepted)) return;
+  const handlePublish = async (consentRetry = false) => {
+    if (busy) return;
     if (!file || !analysis) {
       showError(new Error('Сначала загрузите фото и выполните анализ.'));
       return;
@@ -154,7 +153,7 @@ export function DonorCreatePage() {
       if (editId) {
         await requestsApi.update(editId, body, controller.signal);
       } else {
-        body.set('sender_liability_accepted', String(liabilityAccepted));
+        body.set('sender_liability_accepted', 'true');
         await requestsApi.create(body, controller.signal);
       }
       if (isStale()) return;
@@ -166,13 +165,23 @@ export function DonorCreatePage() {
       if (isStale() || isAbortError(err)) return;
       controller.abort();
       requestSeqRef.current += 1;
-      setRetryError(err);
+      if (isSenderLiabilityError(err)) {
+        if (!consentRetry) requestConsent(() => void handlePublish(true), true);
+        else showError(err);
+      } else {
+        setRetryError(err);
+      }
       setBusy(false);
     } finally {
       if (mountedRef.current && requestSeqRef.current === reqSeq) {
         setBusy(false);
       }
     }
+  };
+
+  const publish = () => {
+    if (editId) void handlePublish();
+    else requestConsent(() => void handlePublish());
   };
 
   if (routeName === 'analyzing') {
@@ -222,9 +231,7 @@ export function DonorCreatePage() {
               <RetryBanner
                 error={retryError}
                 busy={busy}
-                onRetry={() => {
-                  void handlePublish();
-                }}
+                onRetry={publish}
               />
             )}
             {photoUrl && (
@@ -305,18 +312,13 @@ export function DonorCreatePage() {
             </div>
 
             <SafetyNote text="Волонтёр осмотрит еду при заборе." />
-            {!editId && (
-              <SenderLiabilityConsent checked={liabilityAccepted} onChange={setLiabilityAccepted} disabled={busy} />
-            )}
           </div>
 
           <footer className="screen-footer">
             <Button
               icon="arrow-right"
-              disabled={isNotFood || busy || (!editId && !liabilityAccepted)}
-              onClick={() => {
-                void handlePublish();
-              }}
+              disabled={isNotFood || busy || consentLoading}
+              onClick={publish}
             >
               Опубликовать заявку
             </Button>
@@ -324,6 +326,7 @@ export function DonorCreatePage() {
               {isNotFood ? 'Загрузить другое фото' : 'Изменить данные'}
             </Button>
           </footer>
+          {consentModal}
         </article>
       </div>
     );

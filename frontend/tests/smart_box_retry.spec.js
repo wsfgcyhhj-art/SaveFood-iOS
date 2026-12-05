@@ -97,6 +97,7 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
     scanAttempt += 1;
     const postBody = route.request().postDataBuffer();
     uploadedBytes = postBody ? postBody.length : 0;
+    expect(postBody.toString()).toMatch(/name="sender_liability_accepted"\r\n\r\ntrue/);
     if (scanAttempt === 1) {
       await route.abort('timedout');
       return;
@@ -136,8 +137,15 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
   expect(sizeKb).toBeGreaterThan(0);
   expect(sizeKb).toBeLessThan(300);
 
-  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByTestId('smart-box-submit').click();
+  await expect(page.getByTestId('sender-liability-modal')).toBeVisible();
+  expect(scanAttempt).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
+  expect(scanAttempt).toBe(0);
+  await page.getByTestId('smart-box-submit').click();
+  await page.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('savefood_liability_accepted'))).toBe('1');
 
   await expect(page.getByTestId('retry-banner')).toBeVisible();
   await expect(page.getByTestId('retry-button')).toBeVisible();
@@ -154,10 +162,17 @@ test('smart box loads dynamic metadata, compresses 2400x1800 photo <300KB, handl
     window.__noReloadFlag = true;
   });
   await page.getByTestId('smart-box-scan-again').click();
-  await expect(page.getByRole('checkbox', { name: /Я подтверждаю/ })).not.toBeChecked();
+  await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
   await expect(page.getByTestId('smart-box-upload')).toBeVisible();
   const survived = await page.evaluate(() => Boolean(window.__noReloadFlag));
   expect(survived).toBe(true);
+
+  await page.reload();
+  await page.locator('input[type="file"]').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
+  await page.getByTestId('smart-box-submit').click();
+  await expect(page.getByTestId('smart-box-verdict')).toContainText('Открыт Бокс №1 — Для людей');
+  await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
+  expect(scanAttempt).toBe(3);
 
   expect(consoleErrors.filter(msg => !msg.includes('net::ERR_TIMED_OUT'))).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -264,6 +279,19 @@ test('DonorCreatePage keeps photo on network failure and succeeds on Retry', asy
 
   await expect(page.getByRole('heading', { name: 'Результат', exact: true })).toBeVisible();
   expect(analyzeAttempt).toBe(2);
+  let publishes = 0;
+  await page.route('**/api/v1/requests/', route => {
+    publishes += 1;
+    expect(route.request().postDataBuffer().toString()).toMatch(/name="sender_liability_accepted"\r\n\r\ntrue/);
+    return route.fulfill({ status: 201, json: { id: 100, status: 'CREATED' } });
+  });
+  await page.getByRole('button', { name: 'Опубликовать заявку', exact: true }).click();
+  await expect(page.getByTestId('sender-liability-modal')).toBeVisible();
+  expect(publishes).toBe(0);
+  await page.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
+  await expect(page).toHaveURL(/#tracker$/);
+  expect(publishes).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('savefood_liability_accepted:1'))).toBe('1');
 });
 
 test('QrScannerModal opens from header, decodes the station QR photo, and exposes station QR download', async ({ page }) => {
@@ -592,8 +620,8 @@ test('smart box compresses photo <=140KB and ignores late response after timeout
   expect(sizeKb).toBeGreaterThan(0);
   expect(sizeKb).toBeLessThanOrEqual(140);
 
-  await page.getByRole('checkbox', { name: /Я подтверждаю/ }).check();
   await page.getByTestId('smart-box-submit').click();
+  await page.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
 
   await expect(page.getByTestId('retry-banner')).toBeVisible();
   await expect(page.getByTestId('retry-banner')).toHaveAttribute('data-error-kind', 'TIMEOUT');
@@ -609,4 +637,48 @@ test('smart box compresses photo <=140KB and ignores late response after timeout
   expect(scanAttempt).toBe(2);
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+test('smart box accepts registration consent and recovers legacy validation without a yellow banner', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('savefood.access', 'demo-access'));
+  await page.route('**/api/v1/config/', route => route.fulfill({ json: buildConfigPayload() }));
+  await page.route('**/api/v1/users/me/', route => route.fulfill({ json: {
+    id: 1, email: 'donor@example.test', full_name: 'Демо', role: 'donor',
+    terms_accepted_at: '2026-12-05T12:00:00Z', liability_accepted_at: null,
+  } }));
+  await page.route('**/api/v1/boxes/station_01/', route => route.fulfill({ json: {
+    box_id: 'station_01', name: 'Умный эко-бокс', address: 'Бишкек', is_active: true, is_full: false,
+    fill_percent: 0, pending_pickups_count: 0,
+  } }));
+  let attempts = 0;
+  await page.route('**/api/v1/boxes/station_01/scan/', route => {
+    attempts += 1;
+    expect(route.request().postDataBuffer().toString()).toMatch(/name="sender_liability_accepted"\r\n\r\ntrue/);
+    expect(route.request().headers().authorization).toBe('Bearer demo-access');
+    if (attempts === 2) return route.fulfill({ status: 400, json: {
+      sender_liability_accepted: ['Необходимо подтвердить ответственность отправителя'],
+    } });
+    return route.fulfill({ json: {
+      box_id: 'station_01', is_edible: false, ai_category: 'not_food', box_number: null,
+      command: null, points_earned: 0, ai_comment: 'На фото нет еды.',
+    } });
+  });
+
+  await page.goto('/#box/station_01');
+  const selectPhoto = () => page.locator('input[type="file"]').setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
+  await selectPhoto();
+  await page.getByTestId('smart-box-submit').click();
+  await expect(page.getByTestId('smart-box-verdict')).toBeVisible();
+  await expect(page.getByTestId('sender-liability-modal')).toHaveCount(0);
+  expect(attempts).toBe(1);
+
+  await page.getByTestId('smart-box-scan-again').click();
+  await selectPhoto();
+  await page.getByTestId('smart-box-submit').click();
+  await expect(page.getByTestId('sender-liability-modal')).toBeVisible();
+  await expect(page.getByTestId('retry-banner')).toHaveCount(0);
+  await expect(page.getByText('sender_liability_accepted:', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Подтверждаю ответственность за продукты' }).click();
+  await expect(page.getByTestId('smart-box-verdict')).toBeVisible();
+  expect(attempts).toBe(3);
 });

@@ -1,8 +1,14 @@
+from datetime import timedelta
+from importlib import import_module
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import connection
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.base.fields import LIABILITY_REQUIRED
@@ -31,7 +37,8 @@ class SenderLiabilityTests(APITestCase):
                 for consent in ({}, {'sender_liability_accepted': False}):
                     response = self.client.post(url, {**payload, **consent}, format='json')
                     self.assertEqual(response.status_code, 400, response.data)
-                    self.assertEqual(response.data['sender_liability_accepted'], [LIABILITY_REQUIRED])
+                    self.assertEqual(response.data['detail'], [LIABILITY_REQUIRED])
+                    self.assertEqual(response.data['code'], ['sender_liability_required'])
                 self.assertFalse(FoodRequest.objects.filter(donor=user).exists())
 
                 response = self.client.post(url, {**payload, 'sender_liability_accepted': True}, format='json')
@@ -39,6 +46,17 @@ class SenderLiabilityTests(APITestCase):
                 food = FoodRequest.objects.get(pk=response.data['id'])
                 self.assertTrue(food.sender_liability_accepted)
                 self.assertIsNotNone(food.sender_liability_accepted_at)
+                user.refresh_from_db()
+                accepted_at = user.liability_accepted_at
+                self.assertIsNotNone(accepted_at)
+                self.assertIsNone(user.terms_accepted_at)
+                self.assertIsNotNone(self.client.get('/api/v1/users/me/').data['liability_accepted_at'])
+
+                repeated = self.client.post(url, payload, format='json')
+                self.assertEqual(repeated.status_code, 201, repeated.data)
+                self.assertTrue(repeated.data['sender_liability_accepted'])
+                user.refresh_from_db()
+                self.assertEqual(user.liability_accepted_at, accepted_at)
 
                 updated = self.client.patch(
                     f'{url}{food.pk}/', {'sender_liability_accepted': False, 'sender_liability_accepted_at': None},
@@ -49,6 +67,31 @@ class SenderLiabilityTests(APITestCase):
                 food.refresh_from_db()
                 self.assertTrue(food.sender_liability_accepted)
                 self.assertEqual(food.sender_liability_accepted_at, saved_at)
+
+
+    def test_backfill_recovers_first_confirmed_request(self):
+        user = User.objects.create_user('legacy@example.test', 'Отправитель')
+        first = timezone.now() - timedelta(days=5)
+        for accepted_at in (first + timedelta(days=2), first):
+            FoodRequest.objects.create(
+                donor=user, description='Плов', latitude='42.87', longitude='74.59',
+                sender_liability_accepted=True, sender_liability_accepted_at=accepted_at,
+            )
+        migration = import_module('apps.users.migrations.0004_customuser_liability_accepted_at')
+        migration.copy_request_consent(apps, SimpleNamespace(connection=connection))
+        user.refresh_from_db()
+        self.assertEqual(user.liability_accepted_at, first)
+
+    def test_registration_terms_apply_to_request_without_sending_consent(self):
+        user = User.objects.create_user('registered@example.test', 'Отправитель', terms_accepted_at=timezone.now())
+        self.client.force_authenticate(user)
+        response = self.client.post('/api/v1/requests/', {
+            'title': 'Плов', 'description': 'Свежий плов', 'contact_phone': '+996 555 123 456',
+            'weight_kg': '2', 'latitude': '42.87', 'longitude': '74.59', 'address': 'Бишкек',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data['sender_liability_accepted'])
+        self.assertIsNotNone(response.data['sender_liability_accepted_at'])
 
 
 @override_settings(GOOGLE_CLIENT_ID='test-client.apps.googleusercontent.com', REQUIRE_EMAIL_VERIFICATION=False)
