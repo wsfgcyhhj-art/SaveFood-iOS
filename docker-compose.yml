@@ -30,7 +30,7 @@ services:
     command: >
       sh -c "python manage.py migrate &&
              python manage.py collectstatic --noinput &&
-             exec gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 2 --access-logfile - --error-logfile -"
+             exec gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 2 --worker-class gthread --threads 4 --timeout 30 --access-logfile - --error-logfile -"
     volumes:
       - static_data:/app/static
       - media_data:/app/media

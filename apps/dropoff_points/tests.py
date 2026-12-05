@@ -646,11 +646,11 @@ class SmartBoxTests(APITestCase):
         self.donor.refresh_from_db()
         self.assertEqual(self.donor.points_balance, 160)
 
-    def test_scan_late_response_over_14s_skips_redis_and_returns_504(self):
+    def test_scan_late_response_over_16s_skips_redis_and_returns_504(self):
         before_count = FoodRequest.objects.count()
         with patch(
             'apps.dropoff_points.smart_box.time.monotonic',
-            side_effect=[100.0, 115.2],
+            side_effect=[100.0, 116.2],
         ), patch(
             'apps.dropoff_points.smart_box.analyze_food_with_gemini',
             return_value={

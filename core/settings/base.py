@@ -2,6 +2,8 @@ from pathlib import Path
 from datetime import timedelta
 from corsheaders.defaults import default_headers
 from decouple import config
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from core.settings.jazzmin import JAZZMIN_SETTINGS
 
 JAZZMIN_SETTINGS = JAZZMIN_SETTINGS
@@ -164,7 +166,9 @@ GOOGLE_OAUTH_REDIRECT_URI = config('GOOGLE_OAUTH_REDIRECT_URI', default='')
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173').rstrip('/')
 
 GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
-GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-2.5-flash')
+GEMINI_API_KEYS = config('GEMINI_API_KEYS', default='')
+GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.1-flash-lite')
+GEMINI_FALLBACK_MODELS = config('GEMINI_FALLBACK_MODELS', default='gemini-3.5-flash-lite,gemini-3.1-flash-lite')
 
 DEMO_ENABLED = config('DEMO_ENABLED', default=False, cast=bool)
 REQUIRE_EMAIL_VERIFICATION = config('REQUIRE_EMAIL_VERIFICATION', default=False, cast=bool)
@@ -248,7 +252,16 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": config('REDIS_CACHE_URL', default='redis://redis:6379/1'),
-    }
+    },
+    "ai_vision": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": config('REDIS_CACHE_URL', default='redis://redis:6379/1'),
+        "OPTIONS": {
+            "socket_connect_timeout": 0.05,
+            "socket_timeout": 0.05,
+            "retry": Retry(NoBackoff(), 0),
+        },
+    },
 }
 
 STORAGES = {
