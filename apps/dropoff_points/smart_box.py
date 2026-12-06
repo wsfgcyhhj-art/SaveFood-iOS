@@ -1,11 +1,13 @@
 import hmac
 import logging
 import time
+from datetime import timedelta
 from decimal import Decimal
 
 import redis
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -84,17 +86,27 @@ def _ensure_volunteer_control_access(user) -> None:
 def _verify_station_key(request) -> None:
     expected = getattr(settings, 'SMART_BOX_STATION_KEY', '') or ''
     if not expected:
-        return
+        raise PermissionDenied('Служебный доступ станции отключён.')
     provided = request.headers.get('X-Station-Key', '')
     if not provided or not hmac.compare_digest(provided, expected):
         raise PermissionDenied('Неверный ключ станции X-Station-Key.')
 
 
 def _resolve_station(box_id: str) -> DropoffPoint:
-    station = DropoffPoint.objects.filter(code=box_id, is_active=True).first()
+    station = DropoffPoint.objects.filter(code=box_id, type='smart_box', is_active=True).first()
     if station is None:
         raise NotFound(f'Станция "{box_id}" не найдена или неактивна.')
     return station
+
+
+def _station_online(box_id):
+    return bool(settings.SMART_BOX_STATION_KEY and (
+        settings.QA_MODE or cache.get(f'box-telemetry:{box_id}')
+    ))
+
+
+def _station_offline_response():
+    return Response({'detail': 'Станция не передаёт показания датчика.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 def _station_is_full(station):
@@ -116,6 +128,7 @@ class SmartBoxStationOutputSerializer(serializers.Serializer):
     is_full = serializers.BooleanField()
     fill_percent = serializers.IntegerField()
     pending_pickups_count = serializers.IntegerField()
+    is_online = serializers.BooleanField()
 
 
 class SmartBoxScanInputSerializer(SenderLiabilityMixin, serializers.Serializer):
@@ -135,6 +148,7 @@ class SmartBoxScanOutputSerializer(serializers.Serializer):
     ai_category = serializers.ChoiceField(choices=['edible', 'recycle', 'not_food'])
     box_number = serializers.IntegerField(allow_null=True)
     box_label = serializers.CharField(allow_null=True)
+    request_id = serializers.IntegerField(allow_null=True)
     command = serializers.CharField(allow_null=True)
     points_earned = serializers.IntegerField()
     ai_comment = serializers.CharField()
@@ -142,11 +156,14 @@ class SmartBoxScanOutputSerializer(serializers.Serializer):
 
 class SmartBoxCommandOutputSerializer(serializers.Serializer):
     box_id = serializers.CharField()
+    request_id = serializers.IntegerField(allow_null=True)
     command = serializers.CharField(allow_null=True)
+    reset_confirmation_required = serializers.BooleanField(required=False)
 
 
 class SmartBoxTelemetryInputSerializer(serializers.Serializer):
-    event = serializers.ChoiceField(choices=['deposited', 'heartbeat', 'opened', 'closed'])
+    event = serializers.ChoiceField(choices=['deposited', 'heartbeat', 'opened', 'closed', 'reset'])
+    request_id = serializers.IntegerField(required=False, min_value=1)
     box_number = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=10)
     fill_percent = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=100)
 
@@ -171,6 +188,26 @@ class SmartBoxControlOutputSerializer(serializers.Serializer):
     picked_up_count = serializers.IntegerField()
     station_is_full = serializers.BooleanField()
     fill_percent = serializers.IntegerField()
+    awaiting_confirmation = serializers.BooleanField(required=False)
+
+
+def _complete_pickup_reset(station, volunteer):
+    station.is_full = False
+    station.fill_percent = 0
+    station.save(update_fields=['is_full', 'fill_percent', 'updated_at'])
+    now = timezone.now()
+    ready = list(FoodRequest.objects.select_for_update().filter(
+        dropoff_point=station, status=FoodRequestStatus.READY_FOR_PICKUP,
+    ))
+    for food in ready:
+        food.status = FoodRequestStatus.PICKED_UP
+        food.volunteer = volunteer
+        food.picked_up_at = now
+        if not food.points_awarded and food.donor_id:
+            User.objects.filter(pk=food.donor_id).update(points_balance=F('points_balance') + food.points_reward)
+            food.points_awarded = True
+        food.save(update_fields=['status', 'volunteer', 'picked_up_at', 'points_awarded', 'updated_at'])
+    return len(ready)
 
 
 @extend_schema(tags=['Smart Boxes (Physical AI)'])
@@ -183,7 +220,7 @@ class SmartBoxDetailView(APIView):
         responses={200: SmartBoxStationOutputSerializer},
     )
     def get(self, request, box_id: str):
-        station = DropoffPoint.objects.filter(code=box_id).first()
+        station = DropoffPoint.objects.filter(code=box_id, type='smart_box').first()
         if station is None:
             raise NotFound(f'Станция "{box_id}" не найдена.')
 
@@ -198,7 +235,8 @@ class SmartBoxDetailView(APIView):
                 'name': station.name,
                 'address': station.address,
                 'is_active': station.is_active,
-                'is_full': station.is_full,
+                'is_full': _station_is_full(station),
+                'is_online': _station_online(box_id),
                 'fill_percent': station.fill_percent,
                 'pending_pickups_count': pending_pickups_count,
             },
@@ -208,7 +246,8 @@ class SmartBoxDetailView(APIView):
 
 @extend_schema(tags=['Smart Boxes (Physical AI)'])
 class SmartBoxScanView(APIView):
-    permission_classes = [AllowAny]
+    def get_permissions(self):
+        return [AllowAny()] if settings.QA_MODE else [IsAuthenticated()]
     parser_classes = [MultiPartParser, FormParser]
     # Каждый запрос = платный вызов Gemini + команда открытия отсека,
     # поэтому эндпоинт ограничен по частоте.
@@ -223,6 +262,8 @@ class SmartBoxScanView(APIView):
     def post(self, request, box_id: str):
         started_at = time.monotonic()
         station = _resolve_station(box_id)
+        if not _station_online(box_id):
+            return _station_offline_response()
         if _station_is_full(station):
             return _station_full_response()
         serializer = SmartBoxScanInputSerializer(data=request.data, context={'request': request})
@@ -284,6 +325,7 @@ class SmartBoxScanView(APIView):
         if (late := late_scan_response()) is not None:
             return late
 
+        food_request = None
         if is_food:
             with transaction.atomic():
                 station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
@@ -291,12 +333,19 @@ class SmartBoxScanView(APIView):
                     return _station_full_response()
                 if (late := late_scan_response()) is not None:
                     return late
+                if not settings.QA_MODE:
+                    cutoff = timezone.now() - timedelta(seconds=settings.SMART_BOX_DEPOSIT_WINDOW)
+                    pending = FoodRequest.objects.filter(dropoff_point=station, status=FoodRequestStatus.CREATED)
+                    pending.filter(created_at__lt=cutoff).update(status=FoodRequestStatus.CANCELLED)
+                    if pending.exists():
+                        return Response({'detail': 'Дождитесь завершения предыдущего приёма.'}, status=409)
                 donor = request.user if request.user.is_authenticated else None
                 photo.seek(0)
                 food_request = FoodRequest.objects.create(
                     donor=donor,
                     sender_liability_accepted=serializer.validated_data['sender_liability_accepted'],
                     sender_liability_accepted_at=timezone.now(),
+                    sender_liability_version=settings.LIABILITY_VERSION,
                     dropoff_point=station,
                     photo=photo,
                     title=f'Эко-бокс {station.code}: {ai_result.get("food_type") or "Продукт"}'[:255],
@@ -319,7 +368,8 @@ class SmartBoxScanView(APIView):
                     food_request.photo.delete(save=False)
                     transaction.set_rollback(True)
                     return late
-                enqueue_box_command(box_id, command)
+                queued_command = command if settings.QA_MODE else f'{command}:{food_request.pk}'
+                enqueue_box_command(box_id, queued_command)
 
         latency_ms = int(round((time.monotonic() - started_at) * 1000))
         logger.info(
@@ -335,6 +385,7 @@ class SmartBoxScanView(APIView):
                 'box_number': box_number,
                 'box_label': box_label,
                 'command': command,
+                'request_id': food_request.pk if food_request else None,
                 'points_earned': points_earned,
                 'ai_comment': str(ai_result.get('ai_comment') or ''),
             },
@@ -356,14 +407,27 @@ class SmartBoxCommandView(APIView):
         station = _resolve_station(box_id)
         with transaction.atomic():
             station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
-            cmd = dequeue_box_command(box_id)
-            if _station_is_full(station):
-                while cmd in ('1', '2'):
-                    cmd = dequeue_box_command(box_id)
-        if cmd is not None:
+            queued = dequeue_box_command(box_id)
+            while queued and _station_is_full(station) and queued.split(':', 1)[0] in ('1', '2'):
+                queued = dequeue_box_command(box_id)
+        cmd, _, reference = (queued or '').partition(':')
+        reset_required = reference == 'reset'
+        request_id = reference if reference.isdecimal() else ''
+        if reset_required and not cache.get(f'box-reset:{box_id}'):
+            cmd = ''
+            reset_required = False
+        if request_id and not FoodRequest.objects.filter(
+            pk=request_id, dropoff_point=station, status=FoodRequestStatus.CREATED,
+        ).exists():
+            cmd, request_id = '', ''
+        if cmd:
             logger.info('[SMART_BOX] station=%s command_dispatched=%s', box_id, cmd)
 
-        return Response({'box_id': box_id, 'command': cmd}, status=status.HTTP_200_OK)
+        return Response({
+            'box_id': box_id, 'command': cmd or None, 'request_id': int(request_id) if request_id else None,
+            **({'reset_confirmation_required': True} if reset_required else {}),
+        })
+
 
 
 @extend_schema(tags=['Smart Boxes (Physical AI)'])
@@ -390,18 +454,33 @@ class SmartBoxTelemetryView(APIView):
 
         with transaction.atomic():
             station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
-            if event == 'deposited':
-                latest_request = (
-                    FoodRequest.objects
-                    .select_for_update()
-                    .filter(dropoff_point=station, status=FoodRequestStatus.CREATED)
-                    .order_by('-created_at')
-                    .first()
+            if event == 'reset' and not settings.QA_MODE:
+                key = f'box-reset:{box_id}'
+                operator_id = cache.get(key)
+                operator = User.objects.filter(pk=operator_id, is_active=True).first()
+                if operator:
+                    _ensure_volunteer_control_access(operator)
+                    _complete_pickup_reset(station, operator)
+                    transaction.on_commit(lambda: cache.delete(key))
+            if event in ('opened', 'deposited'):
+                pending = FoodRequest.objects.select_for_update().filter(
+                    dropoff_point=station, status=FoodRequestStatus.CREATED,
                 )
-                if latest_request is not None:
-                    latest_request.status = FoodRequestStatus.READY_FOR_PICKUP
-                    latest_request.save(update_fields=['status', 'updated_at'])
-                    updated_request = latest_request
+                request_id = serializer.validated_data.get('request_id')
+                if request_id:
+                    cutoff = timezone.now() - timedelta(seconds=settings.SMART_BOX_DEPOSIT_WINDOW)
+                    updated_request = pending.filter(pk=request_id, created_at__gte=cutoff).first()
+                elif settings.QA_MODE and event == 'deposited':
+                    updated_request = pending.order_by('-created_at').first()
+                if updated_request and event == 'opened':
+                    updated_request.box_opened_at = timezone.now()
+                    updated_request.save(update_fields=['box_opened_at', 'updated_at'])
+                if updated_request and event == 'deposited':
+                    if updated_request.box_opened_at or settings.QA_MODE:
+                        updated_request.status = FoodRequestStatus.READY_FOR_PICKUP
+                        updated_request.save(update_fields=['status', 'updated_at'])
+                    else:
+                        updated_request = None
 
             if fill_percent is not None:
                 station.fill_percent = fill_percent
@@ -419,6 +498,9 @@ class SmartBoxTelemetryView(APIView):
                             f'{station.name} ({station.code}) заполнена на {fill_percent}%. '
                             f'Нужен вывоз. Адрес: {station.address}',
                         )
+
+        if event == 'heartbeat' and fill_percent is not None and not settings.QA_MODE:
+            cache.set(f'box-telemetry:{box_id}', True, timeout=settings.SMART_BOX_TELEMETRY_TTL)
 
         logger.info(
             '[SMART_BOX] station=%s telemetry event=%s fill=%s%% is_full=%s',
@@ -451,6 +533,8 @@ class SmartBoxControlView(APIView):
     def post(self, request, box_id: str):
         _ensure_volunteer_control_access(request.user)
         station = _resolve_station(box_id)
+        if not _station_online(box_id):
+            return _station_offline_response()
 
         serializer = SmartBoxControlInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -458,37 +542,16 @@ class SmartBoxControlView(APIView):
         cmd = CONTROL_ACTION_COMMANDS[action]
         picked_up_count = 0
 
-        if action == 'close_and_reset':
+        awaiting_confirmation = action == 'close_and_reset' and not settings.QA_MODE
+        if awaiting_confirmation:
+            key = f'box-reset:{box_id}'
+            if not cache.add(key, request.user.pk, timeout=BOX_CMD_TTL_SECONDS):
+                return Response({'detail': 'Станция ещё не подтвердила предыдущую команду.'}, status=409)
+            enqueue_box_command(box_id, f'{cmd}:reset')
+        elif action == 'close_and_reset':
             with transaction.atomic():
                 station = DropoffPoint.objects.select_for_update().get(pk=station.pk)
-                station.is_full = False
-                station.fill_percent = 0
-                station.save(update_fields=['is_full', 'fill_percent', 'updated_at'])
-
-                now = timezone.now()
-                active_requests = list(
-                    FoodRequest.objects
-                    .select_for_update(of=('self',))
-                    .select_related('donor')
-                    .filter(
-                        dropoff_point=station,
-                        status=FoodRequestStatus.READY_FOR_PICKUP,
-                    )
-                )
-                for food_req in active_requests:
-                    food_req.status = FoodRequestStatus.PICKED_UP
-                    food_req.volunteer = request.user
-                    food_req.picked_up_at = now
-                    if not food_req.points_awarded and food_req.donor_id:
-                        if food_req.points_reward > 0:
-                            User.objects.filter(pk=food_req.donor_id).update(
-                                points_balance=F('points_balance') + food_req.points_reward
-                            )
-                        food_req.points_awarded = True
-                    food_req.save(
-                        update_fields=['status', 'volunteer', 'picked_up_at', 'points_awarded', 'updated_at']
-                    )
-                picked_up_count = len(active_requests)
+                picked_up_count = _complete_pickup_reset(station, request.user)
                 enqueue_box_command(box_id, cmd)
         else:
             enqueue_box_command(box_id, cmd)
@@ -504,6 +567,7 @@ class SmartBoxControlView(APIView):
                 'action': action,
                 'command': cmd,
                 'picked_up_count': picked_up_count,
+                **({'awaiting_confirmation': True} if awaiting_confirmation else {}),
                 'station_is_full': station.is_full,
                 'fill_percent': station.fill_percent,
             },

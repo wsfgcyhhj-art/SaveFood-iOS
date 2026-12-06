@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { requestsApi } from '../api/requests.api';
 import { boxesApi } from '../api/boxes.api';
 import { ApiError, isAbortError, isSenderLiabilityError } from '../api/client';
 import { BadgePill } from '../components/ui/BadgePill';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
-import { useSenderLiability } from '../components/ui/LegalConsent';
+import { ConsentCheckbox, useSenderLiability } from '../components/ui/LegalConsent';
 import { Icon } from '../components/ui/Icon';
 import { RetryBanner } from '../components/ui/RetryBanner';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
-import { isDemoModeRequested, useRouter } from '../context/RouterContext';
+import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type {
   DonorSamplePreset,
@@ -52,6 +53,36 @@ export function SmartBoxScanPage() {
   const [result, setResult] = useState<SmartBoxScanResult | null>(null);
   const [scanError, setScanError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [partyConfirmed, setPartyConfirmed] = useState(false);
+  const [deviceState, setDeviceState] = useState<'waiting' | 'acknowledged' | 'received' | 'expired'>('waiting');
+
+  useEffect(() => {
+    const requestId = result?.request_id;
+    if (!requestId || !user || config?.qa_mode) return;
+    const controller = new AbortController();
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (attempts > 45) {
+        setDeviceState(state => state === 'received' ? state : 'expired');
+        window.clearInterval(timer);
+        return;
+      }
+      void requestsApi.getById(requestId, controller.signal).then(food => {
+        if (controller.signal.aborted) return;
+        if (food.status !== 'CREATED' && food.status !== 'CANCELLED') {
+          setDeviceState('received');
+          window.clearInterval(timer);
+        } else if (food.status === 'CANCELLED') {
+          setDeviceState('expired');
+          window.clearInterval(timer);
+        } else if (food.box_opened_at) {
+          setDeviceState('acknowledged');
+        }
+      }).catch(() => {});
+    }, 2000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [config?.qa_mode, result?.request_id, user]);
 
   const isStationOperator = Boolean(
     user &&
@@ -150,6 +181,7 @@ export function SmartBoxScanPage() {
     setFile(compressed);
     setPreviewUrl(nextUrl);
     setResult(null);
+    setPartyConfirmed(false);
     setScanError(null);
     return compressed;
   };
@@ -190,6 +222,7 @@ export function SmartBoxScanPage() {
       }
       const scanRes = await boxesApi.scan(boxId, form, controller.signal);
       if (isStale()) return;
+      setDeviceState('waiting');
       setResult(scanRes);
       if (scanRes.ai_category === 'edible') {
         celebrate();
@@ -259,6 +292,10 @@ export function SmartBoxScanPage() {
     try {
       const res = await boxesApi.controlSmartBox(station.box_id, action);
       setControlResult(res);
+      if (res.awaiting_confirmation) {
+        setControlFeedback('Команда отправлена. Показания обновятся после подтверждения станции.');
+        return;
+      }
       if (action === 'close_and_reset') {
         setStation(prev =>
           prev
@@ -333,9 +370,9 @@ export function SmartBoxScanPage() {
     return null;
   }
 
-  const presets = isDemoModeRequested() ? (config?.dictionaries.donor_sample_presets ?? []) : [];
+  const presets = config?.qa_mode ? (config?.dictionaries.donor_sample_presets ?? []) : [];
   const stationInactive = !station.is_active;
-  const scanUnavailable = stationInactive || station.is_full;
+  const scanUnavailable = stationInactive || station.is_full || station.is_online === false || (!user && !config?.qa_mode);
   const showVolunteerPanel = isStationOperator && panelMode === 'volunteer';
   const showDonorScanner = !isStationOperator || panelMode === 'donor';
   const pendingPickups = station.pending_pickups_count ?? 0;
@@ -349,12 +386,12 @@ export function SmartBoxScanPage() {
           backRoute="home"
           right={
             <BadgePill
-              tone={!station.is_active || station.is_full ? 'red' : 'green'}
+              tone={!station.is_active || station.is_full || station.is_online === false ? 'red' : 'green'}
               icon={!station.is_active || station.is_full ? 'x' : 'sparkles'}
             >
               {!station.is_active
                 ? 'Отключена'
-                : station.is_full
+                : station.is_online === false ? 'Нет связи' : station.is_full
                   ? `Заполнен (${station.fill_percent}%)`
                   : `Готов (${station.fill_percent}%)`}
             </BadgePill>
@@ -380,7 +417,7 @@ export function SmartBoxScanPage() {
           {!user && (
             <section className="card smart-box-auth-hint" data-testid="smart-box-auth-hint">
               <div className="row between wrap gap8">
-                <span className="caption">Войдите, чтобы управлять станцией или получить баллы</span>
+                <span className="caption">Для сдачи продуктов войдите в SaveFood</span>
                 <Button
                   variant="compact"
                   icon="user"
@@ -390,7 +427,7 @@ export function SmartBoxScanPage() {
                     go('auth');
                   }}
                 >
-                  Войти как волонтёр
+                  Войти через SaveFood
                 </Button>
               </div>
             </section>
@@ -563,6 +600,12 @@ export function SmartBoxScanPage() {
             </div>
           )}
 
+          {showDonorScanner && file && !result && !config?.qa_mode && (
+            <ConsentCheckbox checked={partyConfirmed} onChange={setPartyConfirmed} disabled={busy}>
+              Подтверждаю пригодность этой партии для передачи.
+            </ConsentCheckbox>
+          )}
+
           {showDonorScanner && scanError !== null && (
             <RetryBanner
               error={scanError}
@@ -603,12 +646,14 @@ export function SmartBoxScanPage() {
               </div>
 
               <h2>
-                {result.ai_category === 'edible'
-                  ? `Открыт ${result.box_label || 'Бокс №1 — Для людей'}`
-                  : result.ai_category === 'recycle'
-                    ? `Открыт ${result.box_label || 'Бокс №2 — На переработку'}`
-                    : 'Принимается только еда — непищевой предмет отклонён, отсеки закрыты'}
+                {result.command ? result.box_label : 'Принимается только еда. Отсеки закрыты.'}
               </h2>
+              {result.command && <p role="status">{
+                deviceState === 'received' ? 'Станция подтвердила приём продуктов.' :
+                  deviceState === 'acknowledged' ? 'Контроллер подтвердил команду. Дождитесь сигнала приёма.' :
+                    deviceState === 'expired' ? 'Подтверждение от станции не получено.' :
+                      'Команда отправлена. Ожидаем подтверждение станции.'
+              }</p>}
               <p>{result.ai_comment}</p>
               <Button
                 variant="secondary"
@@ -724,7 +769,7 @@ export function SmartBoxScanPage() {
             <Button
               icon={busy ? 'loader-circle' : 'sparkles'}
               iconSize={busy ? 'spinner' : ''}
-              disabled={busy || !file || scanUnavailable || consentLoading}
+              disabled={busy || !file || scanUnavailable || consentLoading || (!partyConfirmed && !config?.qa_mode)}
               loading={busy}
               data-testid="smart-box-submit"
               onClick={() => {
