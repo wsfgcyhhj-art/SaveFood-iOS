@@ -112,6 +112,8 @@ class FoodRequest(TimeStampedModel):
     accepted_at = models.DateTimeField(null=True, blank=True, verbose_name='Время принятия')
     picked_up_at = models.DateTimeField(null=True, blank=True, verbose_name='Время забора')
     delivered_at = models.DateTimeField(null=True, blank=True, verbose_name='Время доставки')
+    box_opened_at = models.DateTimeField(null=True, blank=True)
+    sender_liability_version = models.PositiveIntegerField(default=0)
     delivery_photo = models.ImageField(
         upload_to='requests/deliveries/',
         null=True,

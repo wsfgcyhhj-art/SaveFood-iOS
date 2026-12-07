@@ -76,12 +76,15 @@ def make_test_image(name='food.jpg') -> SimpleUploadedFile:
 
 @override_settings(
     DEMO_ENABLED=True,
+    QA_MODE=True,
+    SMART_BOX_FULL_THRESHOLD_PERCENT=85,
     GEMINI_API_KEY='',
-    SMART_BOX_STATION_KEY='',
+    SMART_BOX_STATION_KEY='test-station-key',
     CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}},
 )
 class SmartBoxTests(APITestCase):
     def setUp(self):
+        self.client.credentials(HTTP_X_STATION_KEY='test-station-key')
         media = tempfile.TemporaryDirectory()
         self.addCleanup(media.cleanup)
         media_settings = self.settings(MEDIA_ROOT=media.name)
@@ -125,6 +128,7 @@ class SmartBoxTests(APITestCase):
                 'address': 'Бишкек, проспект Чуй, 155',
                 'is_active': True,
                 'is_full': False,
+                'is_online': True,
                 'fill_percent': 0,
                 'pending_pickups_count': 0,
             },
@@ -337,12 +341,13 @@ class SmartBoxTests(APITestCase):
 
         first = self.client.get('/api/v1/boxes/station_01/command/')
         self.assertEqual(first.status_code, 200)
-        self.assertEqual(first.data, {'box_id': 'station_01', 'command': '1'})
+        self.assertEqual(first.data, {'box_id': 'station_01', 'command': '1', 'request_id': None})
 
         second = self.client.get('/api/v1/boxes/station_01/command/')
         self.assertEqual(second.status_code, 200)
-        self.assertEqual(second.data, {'box_id': 'station_01', 'command': None})
+        self.assertEqual(second.data, {'box_id': 'station_01', 'command': None, 'request_id': None})
 
+        self.client.credentials()
         with override_settings(SMART_BOX_STATION_KEY='secret-box-key'):
             self.fake_redis.rpush('box_cmd_queue:station_01', '2')
             denied = self.client.get('/api/v1/boxes/station_01/command/')
@@ -354,6 +359,7 @@ class SmartBoxTests(APITestCase):
             self.assertEqual(allowed.status_code, 200)
             self.assertEqual(allowed.data['command'], '2')
 
+        self.client.credentials(HTTP_X_STATION_KEY='test-station-key')
         # Обратная совместимость со старым ключом box_cmd:{box_id}.
         self.fake_redis.set('box_cmd:station_01', '1', ex=20)
         legacy = self.client.get('/api/v1/boxes/station_01/command/')
@@ -367,7 +373,7 @@ class SmartBoxTests(APITestCase):
         )
         telemetry = '/api/v1/boxes/station_01/telemetry/'
         with patch('apps.dropoff_points.smart_box.notify') as notify:
-            for fill, full in [(79, False), (80, True), (90, True), (40, True)]:
+            for fill, full in [(84, False), (85, True), (90, True), (40, True)]:
                 result = self.client.post(telemetry, {'event': 'heartbeat', 'fill_percent': fill}, format='json')
                 self.assertEqual(result.status_code, 200, result.data)
                 self.assertEqual(result.data['is_full'], full)
@@ -392,7 +398,7 @@ class SmartBoxTests(APITestCase):
         def analyze(**kwargs):
             telemetry = self.client.post(
                 '/api/v1/boxes/station_01/telemetry/',
-                {'event': 'heartbeat', 'fill_percent': 80},
+                {'event': 'heartbeat', 'fill_percent': 85},
                 format='json',
             )
             self.assertTrue(telemetry.data['is_full'])
@@ -419,12 +425,12 @@ class SmartBoxTests(APITestCase):
 
         res = self.client.post(
             '/api/v1/boxes/station_01/telemetry/',
-            {'event': 'deposited', 'box_number': 1, 'fill_percent': 80},
+            {'event': 'deposited', 'box_number': 1, 'fill_percent': 85},
             format='json',
         )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertTrue(res.data['is_full'])
-        self.assertEqual(res.data['fill_percent'], 80)
+        self.assertEqual(res.data['fill_percent'], 85)
         self.assertEqual(res.data['request_id'], food_req.pk)
         self.assertEqual(res.data['request_status'], FoodRequestStatus.READY_FOR_PICKUP)
 
@@ -432,7 +438,7 @@ class SmartBoxTests(APITestCase):
         self.station.refresh_from_db()
         self.assertEqual(food_req.status, FoodRequestStatus.READY_FOR_PICKUP)
         self.assertTrue(self.station.is_full)
-        self.assertEqual(self.station.fill_percent, 80)
+        self.assertEqual(self.station.fill_percent, 85)
 
         res_clear = self.client.post(
             '/api/v1/boxes/station_01/telemetry/',

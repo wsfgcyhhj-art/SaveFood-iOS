@@ -178,6 +178,8 @@ def run_bridge(args: argparse.Namespace) -> int:
     log(f'[BRIDGE] Poll interval: {args.interval:.2f}s')
 
     running = True
+    donor_request_id = None
+    reset_pending = False
 
     def stop_handler(_signum, _frame):
         nonlocal running
@@ -203,7 +205,8 @@ def run_bridge(args: argparse.Namespace) -> int:
                 try:
                     resp = session.get(args.url, headers=headers, timeout=4)
                     if resp.ok:
-                        cmd = resp.json().get('command')
+                        payload = resp.json()
+                        cmd = payload.get('command')
                         if cmd in SUPPORTED_COMMANDS:
                             label = SUPPORTED_COMMANDS[cmd]
                             if args.dry_run:
@@ -211,6 +214,8 @@ def run_bridge(args: argparse.Namespace) -> int:
                             else:
                                 try:
                                     ser.write(cmd.encode('ascii'))
+                                    donor_request_id = payload.get('request_id')
+                                    reset_pending = bool(payload.get('reset_confirmation_required'))
                                     log(f'[SERIAL -> ARDUINO] Отправлен байт "{cmd}" ({label})')
                                 except serial.SerialException as exc:
                                     log(f'[WARN] Потеряна связь с Serial при записи ({exc}). Переподключение...')
@@ -233,7 +238,15 @@ def run_bridge(args: argparse.Namespace) -> int:
                             log(f'[ARDUINO -> SERIAL] {stripped}')
                         event_payload = parse_serial_event(raw_line)
                         if event_payload:
+                            event = event_payload.get('event')
+                            if reset_pending and event == 'closed' and stripped.upper() == 'CLOSED:0':
+                                event_payload['event'] = 'reset'
+                                reset_pending = False
+                            if donor_request_id and event in ('opened', 'deposited'):
+                                event_payload['request_id'] = donor_request_id
                             send_telemetry(session, telemetry_url, headers, event_payload)
+                            if event in ('closed', 'deposited'):
+                                donor_request_id = None
                 except Exception as exc:
                     log(f'[WARN] Потеряна связь с Serial при чтении ({exc}). Переподключение...')
                     try:

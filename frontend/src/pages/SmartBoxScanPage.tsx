@@ -414,6 +414,20 @@ export function SmartBoxScanPage() {
             </a>
           </section>
 
+          {user && !isStationOperator && (
+            <section className="card smart-box-compartments">
+              <h3>Отсеки станции</h3>
+              <div className="smart-box-compartment">
+                <Icon name="heart" />
+                <p><strong>Отсек №1</strong><br />Съедобные продукты</p>
+              </div>
+              <div className="smart-box-compartment">
+                <Icon name="recycle" />
+                <p><strong>Отсек №2</strong><br />Органика на переработку</p>
+              </div>
+            </section>
+          )}
+
           {!user && (
             <section className="card smart-box-auth-hint" data-testid="smart-box-auth-hint">
               <div className="row between wrap gap8">

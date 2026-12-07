@@ -40,7 +40,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
         const user = await response.json();
         await route.fulfill({ response, json: { ...user, terms_accepted_at: null, liability_accepted_at: null } });
       });
-      await page.goto('/#auth');
+      await page.goto('/?demo=1#auth');
       await page.getByRole('button', { name: 'Отправитель', exact: true }).click();
       await expect(page).toHaveURL(/#create$/);
       await page.getByLabel('Фото еды', { exact: true }).setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));

@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import 'leaflet/dist/leaflet.css';
 import './styles/app.css';
 import './styles/admin.css';
+import './styles/responsive.css';
 import { App } from './App';
 
 if ('serviceWorker' in navigator) {

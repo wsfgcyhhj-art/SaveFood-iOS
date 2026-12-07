@@ -171,6 +171,8 @@ GEMINI_MODEL = config('GEMINI_MODEL', default='gemini-3.1-flash-lite')
 GEMINI_FALLBACK_MODELS = config('GEMINI_FALLBACK_MODELS', default='gemini-3.5-flash-lite,gemini-3.1-flash-lite')
 
 DEMO_ENABLED = config('DEMO_ENABLED', default=False, cast=bool)
+QA_MODE = config('SAVEFOOD_QA_MODE', default=False, cast=bool)
+LIABILITY_VERSION = config('LIABILITY_VERSION', default=1, cast=int)
 REQUIRE_EMAIL_VERIFICATION = config('REQUIRE_EMAIL_VERIFICATION', default=False, cast=bool)
 
 PHOTO_RETENTION_DAYS = config('PHOTO_RETENTION_DAYS', default=7, cast=int)
@@ -246,6 +248,8 @@ CELERY_TIMEZONE = TIME_ZONE
 
 REDIS_URL = config('REDIS_URL', default=config('REDIS_CACHE_URL', default='redis://redis:6379/1'))
 SMART_BOX_FULL_THRESHOLD_PERCENT = config('SMART_BOX_FULL_THRESHOLD_PERCENT', default=80, cast=int)
+SMART_BOX_TELEMETRY_TTL = config('SMART_BOX_TELEMETRY_TTL', default=30, cast=int)
+SMART_BOX_DEPOSIT_WINDOW = config('SMART_BOX_DEPOSIT_WINDOW', default=90, cast=int)
 SMART_BOX_STATION_KEY = config('SMART_BOX_STATION_KEY', default='')
 
 CACHES = {

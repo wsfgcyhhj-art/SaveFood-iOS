@@ -21,7 +21,7 @@ export const requestsApi = {
   },
   listAll: (): Promise<FoodRequest[]> => fetchAll<FoodRequest>('requests/', false),
   listMine: (): Promise<FoodRequest[]> => fetchAll<FoodRequest>('requests/my/'),
-  getById: (id: number): Promise<FoodRequest> => apiRequest<FoodRequest>(`requests/${id}/`),
+  getById: (id: number, signal?: AbortSignal): Promise<FoodRequest> => apiRequest<FoodRequest>(`requests/${id}/`, { signal }),
   analyzeFood: (formData: FormData, signal?: AbortSignal): Promise<VisionVerdict> =>
     apiRequest<VisionVerdict>('ai/analyze-food/', {
       method: 'POST',

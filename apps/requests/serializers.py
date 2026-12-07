@@ -125,6 +125,8 @@ class FoodRequestSerializer(serializers.ModelSerializer):
         if not allowed:
             # Телефон отправителя не должен попадать в публичную ленту и карту.
             data.pop('contact_phone', None)
+        elif instance.dropoff_point_id and instance.box_opened_at:
+            data['box_opened_at'] = serializers.DateTimeField().to_representation(instance.box_opened_at)
         return data
 
     def validate_contact_phone(self, value):

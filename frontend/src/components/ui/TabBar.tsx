@@ -1,96 +1,109 @@
 import { useAuth } from '../../context/AuthContext';
+import { useConfig } from '../../context/ConfigContext';
 import { useRouter } from '../../context/RouterContext';
-import type { IconName } from '../../types';
+import type { IconName, UserRole } from '../../types';
 import { USER_ROLE } from '../../types';
-import { Button } from './Button';
+import { BrandLogo } from './BrandLogo';
 import { Icon } from './Icon';
 
-interface NavTabItem {
+interface NavItem {
   route: string;
   icon: IconName;
   label: string;
 }
 
-const DONOR_ITEMS: NavTabItem[] = [
+const MAP: NavItem = { route: 'map', icon: 'map', label: 'Карта' };
+const PROFILE: NavItem = { route: 'profile', icon: 'user', label: 'Профиль' };
+const ROLE_ITEMS: Record<UserRole, NavItem[]> = {
+  [USER_ROLE.DONOR]: [
+    { route: 'home', icon: 'house', label: 'Главная' },
+    { route: 'create', icon: 'plus', label: 'Отдать' },
+    { route: 'tracker', icon: 'clipboard-list', label: 'Мои заявки' },
+    { route: 'rewards', icon: 'gift', label: 'Бонусы' },
+  ],
+  [USER_ROLE.VOLUNTEER]: [MAP, { route: 'delivery', icon: 'route', label: 'Мои доставки' }, PROFILE],
+  [USER_ROLE.BUSINESS]: [{ route: 'business', icon: 'wheat', label: 'B2B-кабинет' }, MAP, PROFILE],
+  [USER_ROLE.FARMER]: [{ route: 'farmer', icon: 'wheat', label: 'Кабинет фермера' }, MAP, PROFILE],
+  [USER_ROLE.MANAGER]: [{ route: 'manager', icon: 'users', label: 'Команда' }, PROFILE],
+  [USER_ROLE.ADMIN]: [{ route: 'admin', icon: 'shield-check', label: 'Администрирование' }, PROFILE],
+};
+const PUBLIC_LINKS: NavItem[] = [
   { route: 'home', icon: 'house', label: 'Главная' },
-  { route: 'create', icon: 'plus', label: 'Отдать' },
-  { route: 'tracker', icon: 'clipboard-list', label: 'Мои заявки' },
-  { route: 'rewards', icon: 'gift', label: 'Бонусы' },
+  MAP,
 ];
 
-const VOLUNTEER_ITEMS: NavTabItem[] = [
-  { route: 'map', icon: 'map', label: 'Карта' },
-  { route: 'delivery', icon: 'route', label: 'Мои доставки' },
-  { route: 'profile', icon: 'user', label: 'Профиль' },
-];
+const ACTIVE_ROUTE: Record<string, string> = {
+  analyzing: 'create', verdict: 'create', list: 'map', inspection: 'delivery',
+  request: 'tracker', qr: 'rewards', invite: 'manager', certificate: 'business',
+};
+
+function useRoleItems(role: UserRole | undefined) {
+  const { config } = useConfig();
+  return (role ? ROLE_ITEMS[role] : PUBLIC_LINKS)
+    .filter(item => item.route !== 'rewards' || config?.rewards_shop_enabled !== false);
+}
 
 export function TabBar({ active }: { active: string }) {
   const { user } = useAuth();
   const { go } = useRouter();
   const role = user?.role ?? USER_ROLE.DONOR;
+  const items = useRoleItems(role);
 
-  if (role === USER_ROLE.BUSINESS || role === USER_ROLE.FARMER) {
-    return (
-      <nav className="tabbar" aria-label="Основная навигация">
-        <Button variant="ghost" icon="wheat" onClick={() => go(role)}>
-          {role === USER_ROLE.BUSINESS ? 'B2B-кабинет' : 'Кабинет фермера'}
-        </Button>
-        <Button variant="ghost" icon="map" onClick={() => go('map')}>
-          Карта
-        </Button>
-        <Button variant="ghost" icon="user" onClick={() => go('profile')}>
-          Профиль
-        </Button>
-      </nav>
-    );
-  }
-
-  if (role === USER_ROLE.MANAGER) {
-    return (
-      <nav className="tabbar" aria-label="Основная навигация">
-        <Button variant="ghost" icon="users" onClick={() => go('manager')}>
-          Команда
-        </Button>
-        <Button variant="ghost" icon="user" onClick={() => go('profile')}>
-          Профиль
-        </Button>
-      </nav>
-    );
-  }
-
-  if (role === USER_ROLE.ADMIN) {
-    return (
-      <nav className="tabbar" aria-label="Основная навигация">
-        <Button variant="ghost" icon="shield-check" onClick={() => go('admin')}>
-          Администрирование
-        </Button>
-        <Button variant="ghost" icon="user" onClick={() => go('profile')}>
-          Профиль
-        </Button>
-      </nav>
-    );
-  }
-
-  const items = role === USER_ROLE.VOLUNTEER ? VOLUNTEER_ITEMS : DONOR_ITEMS;
   return (
     <nav className="tabbar" data-component={`TabBar/${role}/${active}`} aria-label="Основная навигация">
-      {items.map(item => {
-        const isCurrent = item.route === active;
-        return (
-          <button
-            key={item.route}
-            type="button"
-            className={`nav-item ${isCurrent ? 'active' : ''}`}
-            aria-current={isCurrent ? 'page' : undefined}
-            onClick={() => go(item.route)}
-          >
-            <span className="nav-icon">
-              <Icon name={item.icon} />
-            </span>
-            <span>{item.label}</span>
-          </button>
-        );
-      })}
+      {items.map(item => (
+        <button
+          key={item.route}
+          type="button"
+          className={`nav-item ${item.route === active ? 'active' : ''}`}
+          aria-current={item.route === active ? 'page' : undefined}
+          onClick={() => go(item.route)}
+        >
+          <span className="nav-icon"><Icon name={item.icon} /></span>
+          <span>{item.label}</span>
+        </button>
+      ))}
     </nav>
+  );
+}
+
+export function TopNavBar() {
+  const { user, logout } = useAuth();
+  const { name, go } = useRouter();
+  const items = useRoleItems(user?.role).filter(item => item.route !== 'profile');
+  const active = ACTIVE_ROUTE[name] ?? name;
+  const signOut = () => {
+    logout();
+    go('auth');
+  };
+
+  return (
+    <header className="top-nav-shell">
+      <div className="top-nav">
+        <button type="button" className="top-nav-brand" aria-label="SaveFood — главная" onClick={() => go('home')}>
+          <BrandLogo />
+        </button>
+        <nav className="top-nav-links" aria-label="Основная навигация">
+          {items.map(item => (
+            <button key={item.route} type="button" aria-current={item.route === active ? 'page' : undefined} onClick={() => go(item.route)}>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="top-nav-account">
+          {user ? (
+            <>
+              <span className="top-nav-points">{user.points_balance.toLocaleString('ru-RU')} баллов</span>
+              <button type="button" onClick={() => go('profile')} aria-label="Профиль" aria-current={name === 'profile' ? 'page' : undefined}>
+                <Icon name="user" />
+              </button>
+              <button type="button" aria-label="Выйти" onClick={signOut}><Icon name="log-out" /></button>
+            </>
+          ) : name !== 'auth' && (
+            <button type="button" onClick={() => go('auth')}>Войти</button>
+          )}
+        </div>
+      </div>
+    </header>
   );
 }

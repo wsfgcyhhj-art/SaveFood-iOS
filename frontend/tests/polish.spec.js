@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test');
 const path=require('node:path');
-for(const viewport of [{width:390,height:844},{width:1440,height:900}]) test(`polished flows at ${viewport.width}`,async({browser})=>{
+for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]) test(`polished flows at ${viewport.width}`,async({browser})=>{
  const context=await browser.newContext({viewport,permissions:['clipboard-read','clipboard-write']});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  try{
  await page.goto('/');await expect(page.locator('#impact-slider')).toBeVisible();const before=await page.locator('#impact-result').innerText();await page.locator('#impact-slider').fill('40');await expect(page.locator('#weekly-value')).toHaveText('40 кг');expect(await page.locator('#impact-result').innerText()).not.toBe(before);

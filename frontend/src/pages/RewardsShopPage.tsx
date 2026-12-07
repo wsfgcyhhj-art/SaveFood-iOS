@@ -138,21 +138,23 @@ export function RewardsShopPage() {
 
           <h3>Мои купоны</h3>
           {coupons.length > 0 ? (
-            coupons.map(c => (
-              <div key={c.id} className="card">
-                <h3>{c.reward_detail.title}</h3>
-                <p className="code">{c.qr_code_token}</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setCopied(false);
-                    setSelectedCoupon(c);
-                  }}
-                >
-                  Показать QR
-                </Button>
-              </div>
-            ))
+            <div className="catalog">
+              {coupons.map(c => (
+                <div key={c.id} className="card">
+                  <h3>{c.reward_detail.title}</h3>
+                  <p className="code">{c.qr_code_token}</p>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setCopied(false);
+                      setSelectedCoupon(c);
+                    }}
+                  >
+                    Показать QR
+                  </Button>
+                </div>
+              ))}
+            </div>
           ) : (
             <EmptyState
               message="Купонов пока нет."

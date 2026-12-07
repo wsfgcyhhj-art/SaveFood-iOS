@@ -226,7 +226,7 @@ export function DonorCreatePage() {
         <article className="screen" data-screen="verdict" aria-busy={busy}>
           <ScreenHeader title="Результат" backRoute="create" />
 
-          <div className="scroll content narrow screen-enter">
+          <div className="scroll content donor-verdict-layout screen-enter">
             {retryError !== null && lastAction === 'publish' && (
               <RetryBanner
                 error={retryError}
@@ -356,187 +356,191 @@ export function DonorCreatePage() {
             void handleFormSubmit(e);
           }}
         >
-          {retryError !== null && lastAction === 'analyze' && (
-            <RetryBanner
-              error={retryError}
-              busy={busy}
-              onRetry={() => {
-                void runAnalyze(form, file);
-              }}
-            />
-          )}
-          {photoUrl && <img className="food-photo" src={photoUrl} alt="Выбранное фото еды" />}
+          <div className="donor-photo-column">
+            {retryError !== null && lastAction === 'analyze' && (
+              <RetryBanner
+                error={retryError}
+                busy={busy}
+                onRetry={() => {
+                  void runAnalyze(form, file);
+                }}
+              />
+            )}
+            {photoUrl && <img className="food-photo" src={photoUrl} alt="Выбранное фото еды" />}
 
-          <label className="upload">
-            <Icon name="camera" size="large" />
-            <strong>Загрузить фото еды</strong>
-            <span className="caption">JPG, PNG или WebP · до 10 МБ</span>
-            <input
-              id="food-photo"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              aria-label="Фото еды"
-              disabled={busy}
-              onChange={e => {
-                void handlePhotoChange(e);
-              }}
-            />
-          </label>
-
-          <label className="field">
-            <span>Название еды</span>
-            <input
-              className="input"
-              name="title"
-              type="text"
-              value={form.title}
-              onChange={e => updateField('title', e.target.value)}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>Описание и состав</span>
-            <input
-              className="input"
-              name="description"
-              type="text"
-              value={form.description}
-              onChange={e => updateField('description', e.target.value)}
-              required
-            />
-          </label>
-
-          <div className="form-grid">
-            <label className="field">
-              <span>Вес, кг</span>
+            <label className="upload">
+              <Icon name="camera" size="large" />
+              <strong>Загрузить фото еды</strong>
+              <span className="caption">JPG, PNG или WebP · до 10 МБ</span>
               <input
-                className="input"
-                name="weight_kg"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                value={form.weight_kg}
-                onChange={e => updateField('weight_kg', e.target.value)}
-                required
+                id="food-photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Фото еды"
+                disabled={busy}
+                onChange={e => {
+                  void handlePhotoChange(e);
+                }}
               />
             </label>
-            <label className="field">
-              <span>Количество порций</span>
-              <input
-                className="input"
-                name="portions"
-                type="number"
-                inputMode="numeric"
-                step="any"
-                value={form.portions}
-                onChange={e => updateField('portions', e.target.value)}
-              />
-            </label>
+
           </div>
-
-          <label className="field">
-            <span>Дата приготовления / срок годности</span>
-            <input
-              className="input"
-              name="expiry_info"
-              type="text"
-              value={form.expiry_info}
-              onChange={e => updateField('expiry_info', e.target.value)}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>Условия хранения</span>
-            <input
-              className="input"
-              name="storage_conditions"
-              type="text"
-              value={form.storage_conditions}
-              onChange={e => updateField('storage_conditions', e.target.value)}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>Контактный телефон</span>
-            <input
-              className="input"
-              name="contact_phone"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="+996 XXX XXX XXX"
-              value={form.contact_phone}
-              onChange={e => updateField('contact_phone', e.target.value)}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>Адрес в {config?.city_prepositional ?? 'городе'}</span>
-            <input
-              className="input"
-              name="address"
-              type="text"
-              value={form.address}
-              onChange={e => updateField('address', e.target.value)}
-              required
-            />
-          </label>
-
-          <label className="field">
-            <span>Время забора</span>
-            <input
-              className="input"
-              name="pickup_time_window"
-              type="text"
-              value={form.pickup_time_window}
-              onChange={e => updateField('pickup_time_window', e.target.value)}
-              required
-            />
-          </label>
-
-          <p className="caption muted">Укажите точку на карте или введите координаты</p>
-          <LocationPickerMap
-            id="pick-map"
-            ariaLabel="Место забора"
-            latitude={form.latitude}
-            longitude={form.longitude}
-            onPick={(lat, lng) => setCoordinates(lat, lng)}
-          />
-
-          <div className="form-grid">
+          <div className="donor-form-column">
             <label className="field">
-              <span>Широта</span>
+              <span>Название еды</span>
               <input
                 className="input"
-                name="latitude"
-                type="number"
-                step="any"
-                value={form.latitude}
-                onChange={e => updateField('latitude', e.target.value)}
+                name="title"
+                type="text"
+                value={form.title}
+                onChange={e => updateField('title', e.target.value)}
                 required
               />
             </label>
+
             <label className="field">
-              <span>Долгота</span>
+              <span>Описание и состав</span>
               <input
                 className="input"
-                name="longitude"
-                type="number"
-                step="any"
-                value={form.longitude}
-                onChange={e => updateField('longitude', e.target.value)}
+                name="description"
+                type="text"
+                value={form.description}
+                onChange={e => updateField('description', e.target.value)}
                 required
               />
             </label>
+
+            <div className="form-grid">
+              <label className="field">
+                <span>Вес, кг</span>
+                <input
+                  className="input"
+                  name="weight_kg"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={form.weight_kg}
+                  onChange={e => updateField('weight_kg', e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Количество порций</span>
+                <input
+                  className="input"
+                  name="portions"
+                  type="number"
+                  inputMode="numeric"
+                  step="any"
+                  value={form.portions}
+                  onChange={e => updateField('portions', e.target.value)}
+                />
+              </label>
+            </div>
+
+            <label className="field">
+              <span>Дата приготовления / срок годности</span>
+              <input
+                className="input"
+                name="expiry_info"
+                type="text"
+                value={form.expiry_info}
+                onChange={e => updateField('expiry_info', e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Условия хранения</span>
+              <input
+                className="input"
+                name="storage_conditions"
+                type="text"
+                value={form.storage_conditions}
+                onChange={e => updateField('storage_conditions', e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Контактный телефон</span>
+              <input
+                className="input"
+                name="contact_phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="+996 XXX XXX XXX"
+                value={form.contact_phone}
+                onChange={e => updateField('contact_phone', e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Адрес в {config?.city_prepositional ?? 'городе'}</span>
+              <input
+                className="input"
+                name="address"
+                type="text"
+                value={form.address}
+                onChange={e => updateField('address', e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Время забора</span>
+              <input
+                className="input"
+                name="pickup_time_window"
+                type="text"
+                value={form.pickup_time_window}
+                onChange={e => updateField('pickup_time_window', e.target.value)}
+                required
+              />
+            </label>
+
+            <p className="caption muted">Укажите точку на карте или введите координаты</p>
+            <LocationPickerMap
+              id="pick-map"
+              ariaLabel="Место забора"
+              latitude={form.latitude}
+              longitude={form.longitude}
+              onPick={(lat, lng) => setCoordinates(lat, lng)}
+            />
+
+            <div className="form-grid">
+              <label className="field">
+                <span>Широта</span>
+                <input
+                  className="input"
+                  name="latitude"
+                  type="number"
+                  step="any"
+                  value={form.latitude}
+                  onChange={e => updateField('latitude', e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Долгота</span>
+                <input
+                  className="input"
+                  name="longitude"
+                  type="number"
+                  step="any"
+                  value={form.longitude}
+                  onChange={e => updateField('longitude', e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+
+            <Button type="submit" disabled={busy}>
+              Проверить через ИИ
+            </Button>
           </div>
-
-          <Button type="submit" disabled={busy}>
-            Проверить через ИИ
-          </Button>
         </form>
 
         <TabBar active="create" />

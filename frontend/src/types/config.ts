@@ -84,6 +84,8 @@ export interface AppConfig {
   frontend_url: string;
   telegram_bot_username: string;
   demo_enabled: boolean;
+  qa_mode?: boolean;
+  rewards_shop_enabled?: boolean;
   apk_download_url: string;
   map_default_center: MapCenterConfig;
   gps_verified_radius_m: number;

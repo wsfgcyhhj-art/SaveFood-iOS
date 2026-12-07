@@ -3,6 +3,7 @@ import { Button } from './components/ui/Button';
 import { EmptyState } from './components/ui/EmptyState';
 import { InstallAndroidModal } from './components/ui/InstallAndroidModal';
 import { LegalLinks } from './components/ui/LegalConsent';
+import { TopNavBar } from './components/ui/TabBar';
 import { Skeleton } from './components/ui/Skeleton';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ConfigProvider, useConfig } from './context/ConfigContext';
@@ -167,6 +168,7 @@ function AppRouter() {
 
   return (
     <div className="app-frame">
+      <TopNavBar />
       {renderScreen()}
       <footer className="app-footer"><LegalLinks /></footer>
       {!isInstalled && <InstallAndroidModal />}

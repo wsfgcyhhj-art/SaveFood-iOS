@@ -9,7 +9,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
     geolocation: { latitude: 42.8762, longitude: 74.5903 },
   });
 
-  test('shows demo buttons by default on /#auth and hides install UI inside standalone PWA and Capacitor APK', async ({ browser }) => {
+  test('gates demo buttons behind ?demo=1 and hides install UI inside standalone PWA and Capacitor APK', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
     try {
@@ -18,6 +18,8 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
       await expect(page.getByTestId('home-install-btn')).toHaveCount(0);
 
       await page.goto('/#auth');
+      await expect(page.getByText('Быстрый вход (Тест-роли)')).toHaveCount(0);
+      await page.goto('/?demo=1#auth');
       await expect(page.getByText('Быстрый вход (Тест-роли)')).toBeVisible();
       for (const label of [
         'Отправитель',
@@ -51,7 +53,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
         };
       });
       const pwaPage = await standaloneCtx.newPage();
-      await pwaPage.goto('/#auth');
+      await pwaPage.goto('/?demo=1#auth');
       await pwaPage.getByRole('button', { name: 'Отправитель', exact: true }).click();
       await expect(pwaPage.locator('[data-screen="auth"]')).toHaveCount(0);
       await pwaPage.goto('/#profile');
@@ -66,7 +68,7 @@ test.describe('Production User Flow (Mobile 390x844)', () => {
         window.Capacitor = { isNativePlatform: () => true };
       });
       const capPage = await capCtx.newPage();
-      await capPage.goto('/#auth');
+      await capPage.goto('/?demo=1#auth');
       await capPage.getByRole('button', { name: 'Отправитель', exact: true }).click();
       await expect(capPage.locator('[data-screen="auth"]')).toHaveCount(0);
       await capPage.goto('/#profile');

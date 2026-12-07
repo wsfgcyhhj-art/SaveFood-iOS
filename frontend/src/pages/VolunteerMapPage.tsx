@@ -673,35 +673,37 @@ export function VolunteerMapPage() {
         <ScreenHeader title="Заявки рядом" />
 
         <div className="scroll screen-enter">
-          <div className="filters">
-            {filterButtons.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={`filter ${filter === key ? 'active' : ''}`}
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-              >
-                {label}
+          <div className="map-controls">
+            <div className="filters">
+              {filterButtons.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`filter ${filter === key ? 'active' : ''}`}
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <form id="search-form" className="row" onSubmit={handleSearchSubmit}>
+              <input
+                className="input"
+                name="query"
+                aria-label="Поиск по адресу"
+                placeholder="Название или адрес"
+                value={searchInput}
+                onChange={e => setSearchInput(e.target.value)}
+              />
+              <button type="submit" className="icon-button" aria-label="Найти">
+                <Icon name="search" />
               </button>
-            ))}
+            </form>
           </div>
 
-          <form id="search-form" className="row" onSubmit={handleSearchSubmit}>
-            <input
-              className="input"
-              name="query"
-              aria-label="Поиск по адресу"
-              placeholder="Название или адрес"
-              value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
-            />
-            <button type="submit" className="icon-button" aria-label="Найти">
-              <Icon name="search" />
-            </button>
-          </form>
-
-          <div ref={mapScrollRef}>
+          <div className="map-viewport" ref={mapScrollRef}>
             <EcoMap
               id="requests-map"
               ariaLabel="Карта заявок"
@@ -710,94 +712,99 @@ export function VolunteerMapPage() {
             />
           </div>
 
-          <div className="route-summary">
-            {chosen && target && (
-              <div className="card">
-                <strong>
-                  ~{target.distance.toFixed(1)} км по прямой · ~
-                  {Math.max(1, Math.ceil((target.distance / speedKmh) * 60))} мин при {speedKmh}{' '}
-                  км/ч
-                </strong>
-                <p>{target.name} · уточните приём заранее</p>
-                <a
-                  className="inline-link"
-                  href={twoGisRouteUrl(chosen, target)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Открыть маршрут в 2GIS ↗
-                </a>
-              </div>
-            )}
-          </div>
+          <div className="map-results">
+            <div className="route-summary" aria-live="polite">
+              {chosen && target && (
+                <section className="card" aria-label="Маршрут доставки">
+                  <button type="button" className="icon-button route-summary-close" aria-label="Закрыть маршрут" onClick={() => setSelectedRequestId(null)}>
+                    <Icon name="x" />
+                  </button>
+                  <strong>
+                    ~{target.distance.toFixed(1)} км по прямой · ~
+                    {Math.max(1, Math.ceil((target.distance / speedKmh) * 60))} мин при {speedKmh}{' '}
+                    км/ч
+                  </strong>
+                  <p>{target.name} · уточните приём заранее</p>
+                  <a
+                    className="inline-link"
+                    href={twoGisRouteUrl(chosen, target)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Открыть маршрут в 2GIS ↗
+                  </a>
+                </section>
+              )}
+            </div>
 
-          <div className="request-list">
-            {filter === MAP_FILTER.POINTS ? (
-              points.length > 0 ? (
-                points.map(p => (
-                  <div key={p.id} className="card">
-                    <div className="row between wrap gap8">
-                      <h3>{p.name}</h3>
-                      {p.type === 'smart_box' && (
-                        <span className={`badge ${p.is_full ? 'red' : ''}`}>
-                          {p.is_full ? `Заполнен (${p.fill_percent ?? 0}%)` : `Свободен (${p.fill_percent ?? 0}%)`}
-                        </span>
+            <div className="request-list">
+              {filter === MAP_FILTER.POINTS ? (
+                points.length > 0 ? (
+                  points.map(p => (
+                    <div key={p.id} className="card">
+                      <div className="row between wrap gap8">
+                        <h3>{p.name}</h3>
+                        {p.type === 'smart_box' && (
+                          <span className={`badge ${p.is_full ? 'red' : ''}`}>
+                            {p.is_full ? `Заполнен (${p.fill_percent ?? 0}%)` : `Свободен (${p.fill_percent ?? 0}%)`}
+                          </span>
+                        )}
+                      </div>
+                      {p.type === 'smart_box' ? (
+                        <span className="badge blue">Умный эко-бокс</span>
+                      ) : (
+                        <CategoryBadge category={p.type} />
                       )}
+                      <p>{p.address}</p>
                     </div>
-                    {p.type === 'smart_box' ? (
-                      <span className="badge blue">Умный эко-бокс</span>
-                    ) : (
-                      <CategoryBadge category={p.type} />
-                    )}
-                    <p>{p.address}</p>
-                  </div>
+                  ))
+                ) : (
+                  <EmptyState message="Точек приёма пока нет." />
+                )
+              ) : visibleRequests.length > 0 ? (
+                visibleRequests.map(r => (
+                  <RequestCard
+                    key={r.id}
+                    food={r}
+                    busy={busy}
+                    onShowRoute={reqId => {
+                      setSelectedRequestId(reqId);
+                      mapScrollRef.current?.scrollIntoView({ block: 'center' });
+                    }}
+                    onAccept={reqId => {
+                      void handleAccept(reqId);
+                    }}
+                  />
                 ))
               ) : (
-                <EmptyState message="Точек приёма пока нет." />
-              )
-            ) : visibleRequests.length > 0 ? (
-              visibleRequests.map(r => (
-                <RequestCard
-                  key={r.id}
-                  food={r}
-                  busy={busy}
-                  onShowRoute={reqId => {
-                    setSelectedRequestId(reqId);
-                    mapScrollRef.current?.scrollIntoView({ block: 'center' });
-                  }}
-                  onAccept={reqId => {
-                    void handleAccept(reqId);
-                  }}
+                <EmptyState
+                  message="Активных заявок нет."
+                  action={
+                    filter !== MAP_FILTER.ALL || appliedQuery ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setFilter(MAP_FILTER.ALL);
+                          setSearchInput('');
+                          setAppliedQuery('');
+                        }}
+                      >
+                        Сбросить фильтры
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          void loadScreen();
+                        }}
+                      >
+                        Обновить
+                      </Button>
+                    )
+                  }
                 />
-              ))
-            ) : (
-              <EmptyState
-                message="Активных заявок нет."
-                action={
-                  filter !== MAP_FILTER.ALL || appliedQuery ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setFilter(MAP_FILTER.ALL);
-                        setSearchInput('');
-                        setAppliedQuery('');
-                      }}
-                    >
-                      Сбросить фильтры
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        void loadScreen();
-                      }}
-                    >
-                      Обновить
-                    </Button>
-                  )
-                }
-              />
-            )}
+              )}
+            </div>
           </div>
         </div>
 
