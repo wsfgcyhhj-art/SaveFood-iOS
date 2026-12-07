@@ -8,6 +8,7 @@ import { Icon } from '../components/ui/Icon';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
+import { isDemoModeRequested } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { AuthMode, UserRole } from '../types';
 import { AUTH_MODE } from '../types';
@@ -30,7 +31,7 @@ export function LoginPage() {
 
   const isRegistering = mode === AUTH_MODE.REGISTER;
   const isVerifying = mode === AUTH_MODE.VERIFY;
-  const demoRoles = config?.demo_enabled ? config.demo_roles : [];
+  const demoRoles = isDemoModeRequested() && config?.demo_enabled ? config.demo_roles : [];
 
   const selectMode = (next: AuthMode) => {
     setMode(next);

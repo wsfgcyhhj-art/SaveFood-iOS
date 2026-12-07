@@ -136,6 +136,7 @@ class AppConfigView(APIView):
         'frontend_url': serializers.CharField(),
         'telegram_bot_username': serializers.CharField(),
         'demo_enabled': serializers.BooleanField(),
+        'qa_mode': serializers.BooleanField(),
         'apk_download_url': serializers.CharField(),
         'map_default_center': serializers.DictField(),
         'gps_verified_radius_m': serializers.IntegerField(),
@@ -169,6 +170,7 @@ class AppConfigView(APIView):
             'frontend_url': getattr(settings, 'FRONTEND_URL', '').rstrip('/'),
             'telegram_bot_username': getattr(settings, 'TELEGRAM_BOT_USERNAME', '') or '',
             'demo_enabled': demo_enabled,
+            'qa_mode': settings.QA_MODE,
             'apk_download_url': '/downloads/SaveFood.apk',
             'map_default_center': {
                 'lat': 42.8746,

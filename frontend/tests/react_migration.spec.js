@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 const VIEWPORTS = [
   { name: 'mobile-390x844', width: 390, height: 844 },
+  { name: 'tablet-768x1024', width: 768, height: 1024 },
   { name: 'desktop-1440x900', width: 1440, height: 900 },
 ];
 
@@ -55,6 +56,10 @@ for (const vp of VIEWPORTS) {
         }
       });
 
+      await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP0sAAAAASUVORK5CYII=', 'base64'),
+      }));
       await page.goto('/');
       await expect(page.locator('#app-splash')).toHaveCount(0);
       await expect(page.locator('[data-screen="home"]')).toBeVisible();
@@ -68,7 +73,7 @@ for (const vp of VIEWPORTS) {
         const demoItem = cfg.demo_roles.find(d => d.role === entry.role);
         expect(demoItem, `demo_roles should include ${entry.role}`).toBeTruthy();
 
-        await page.goto('/#auth');
+        await page.goto('/?demo=1#auth');
         await expect(page.locator('[data-screen="auth"]')).toBeVisible();
         await expect(page.getByText('Быстрый вход (Тест-роли)')).toBeVisible();
         await page.getByRole('button', { name: demoItem.label }).click();
@@ -83,7 +88,7 @@ for (const vp of VIEWPORTS) {
           expect(modalText).not.toMatch(/iPhone|iPad|iOS|App Store|\.ipa/i);
           await page.locator('[data-testid="install-modal"] .modal-close, [data-testid="install-modal"] button[aria-label="Закрыть"]').first().click();
         }
-        await page.getByRole('button', { name: 'Выйти' }).click();
+        await page.locator('[data-screen="profile"]').getByRole('button', { name: 'Выйти' }).click();
         await expect(page.locator('[data-screen="auth"]')).toBeVisible();
       }
 

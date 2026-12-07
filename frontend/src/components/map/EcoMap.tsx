@@ -46,6 +46,14 @@ function FitRouteBounds({ routeLine }: { routeLine: [[number, number], [number, 
   const key = routeLine ? routeLine.flat().join(',') : '';
 
   useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false, debounceMoveend: true });
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+
+  useEffect(() => {
     if (!routeLine) return;
     map.fitBounds(routeLine, { padding: [30, 30], animate: false });
   }, [map, key]);

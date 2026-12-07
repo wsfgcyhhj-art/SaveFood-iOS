@@ -37,6 +37,7 @@ export interface SmartBoxStation {
   is_full: boolean;
   fill_percent: number;
   pending_pickups_count?: number;
+  is_online?: boolean;
 }
 
 export type SmartBoxControlAction =
@@ -54,6 +55,7 @@ export interface SmartBoxControlResult {
   command: string;
   picked_up_count: number;
   station_is_full: boolean;
+  awaiting_confirmation?: boolean;
   fill_percent: number;
 }
 
@@ -65,6 +67,7 @@ export interface SmartBoxScanResult {
   box_label: string | null;
   command: string | null;
   points_earned: number;
+  request_id?: number | null;
   ai_comment: string;
 }
 
@@ -128,6 +131,7 @@ export interface FoodRequest {
   accepted_at: string | null;
   picked_up_at: string | null;
   delivered_at: string | null;
+  box_opened_at?: string | null;
   delivery_photo: string | null;
   delivery_lat: string | null;
   delivery_lng: string | null;
