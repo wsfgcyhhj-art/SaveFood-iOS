@@ -60,7 +60,7 @@ export function TabBar({ active }: { active: string }) {
           onClick={() => go(item.route)}
         >
           <span className="nav-icon"><Icon name={item.icon} /></span>
-          <span>{item.label}</span>
+          <span className="nav-label">{item.label}</span>
         </button>
       ))}
     </nav>

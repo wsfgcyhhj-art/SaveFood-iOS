@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const path = require('node:path');
 
 const viewports = [
   { width: 390, height: 844 },
@@ -122,3 +123,109 @@ for (const viewport of viewports) {
     });
   });
 }
+
+test.describe('Liquid Glass TabBar и мобильные сценарии iPhone 13 (390×844)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+
+  test('капсула Liquid Glass, создание заявки с ИИ и BottomSheet без перекрытий', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+    await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP0sAAAAASUVORK5CYII=', 'base64'),
+    }));
+
+    // 1. Вход под отправителем и проверка стилей Liquid Glass TabBar
+    await page.goto('/?demo=1#auth');
+    await page.getByRole('button', { name: 'Отправитель', exact: true }).click();
+    await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
+    await scan(page, 'home', 'home');
+
+    const tabbar = page.locator('.screen .tabbar');
+    await expect(tabbar).toBeVisible();
+    const tabbarBox = await tabbar.boundingBox();
+    expect(tabbarBox).toBeTruthy();
+    expect(tabbarBox.x).toBeGreaterThanOrEqual(12);
+    expect(tabbarBox.x + tabbarBox.width).toBeLessThanOrEqual(390 - 12);
+
+    const glassStyle = await tabbar.evaluate(el => {
+      const s = getComputedStyle(el);
+      return {
+        position: s.position,
+        borderRadius: s.borderRadius,
+        zIndex: s.zIndex,
+        backdropFilter: s.backdropFilter || s.webkitBackdropFilter || '',
+      };
+    });
+    expect(glassStyle.position).toBe('fixed');
+    expect(glassStyle.borderRadius).toBe('28px');
+    expect(glassStyle.zIndex).toBe('1000');
+    expect(glassStyle.backdropFilter).toContain('blur(');
+
+    const activePill = await tabbar.locator('.nav-item.active').evaluate(el => {
+      const s = getComputedStyle(el);
+      return { borderRadius: s.borderRadius, backgroundColor: s.backgroundColor, color: s.color };
+    });
+    expect(activePill.borderRadius).toBe('20px');
+    expect(activePill.backgroundColor).toContain('rgba(22, 163, 74');
+    expect(activePill.color).toBe('rgb(22, 163, 74)');
+
+    // 2. Создание заявки с ИИ: кнопка отправки не перекрыта TabBar + мок AI-оценки
+    await scan(page, 'create', 'create');
+    const createScroll = page.locator('[data-screen="create"] .scroll');
+    await createScroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const submitBtn = page.getByRole('button', { name: 'Проверить через ИИ', exact: true });
+    await expect(submitBtn).toBeVisible();
+    const submitBox = await submitBtn.boundingBox();
+    const createTabBox = await page.locator('[data-screen="create"] .tabbar').boundingBox();
+    expect(submitBox.y + submitBox.height).toBeLessThanOrEqual(createTabBox.y);
+
+    await page.route('**/api/v1/ai/analyze-food/', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        is_food: true,
+        photo_matches_description: true,
+        food_type: 'Горячее блюдо',
+        ai_category: 'EDIBLE',
+        ai_comment: 'Свежий плов, пригоден для передачи.',
+        points_reward: 120,
+        source: 'gemini',
+      }),
+    }));
+    await page.getByLabel('Фото еды', { exact: true }).setInputFiles(path.resolve(__dirname, '../assets/plov.jpg'));
+    await page.getByLabel('Название еды', { exact: true }).fill('Плов домашний');
+    await page.getByLabel('Описание и состав').fill('Свежий плов с говядиной');
+    await page.getByLabel('Дата приготовления / срок годности').fill('Сегодня');
+    await page.getByLabel('Условия хранения').fill('Холодильник');
+    await page.getByLabel('Контактный телефон').fill('+996 555 111 222');
+    await page.getByLabel('Адрес в Бишкеке').fill('Бишкек, Чуй 120');
+    await page.getByLabel('Время забора').fill('Сегодня до 21:00');
+    await submitBtn.click();
+    await expect(page.locator('[data-screen="verdict"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Опубликовать заявку' })).toBeEnabled();
+
+    // 3. Карта волонтёра с BottomSheet: не перекрывается Liquid Glass TabBar
+    await scan(page, 'auth?demo=1', 'auth');
+    await page.getByRole('button', { name: 'Волонтёр', exact: true }).click();
+    await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
+    await scan(page, 'map', 'map');
+
+    const routeBtn = page.getByRole('button', { name: 'Показать маршрут' }).first();
+    if (await routeBtn.count()) {
+      await routeBtn.click();
+      const sheet = page.locator('.route-summary .bottom-sheet');
+      await expect(sheet).toBeVisible();
+      const sheetBox = await sheet.boundingBox();
+      const mapTabBox = await page.locator('[data-screen="map"] .tabbar').boundingBox();
+      expect(sheetBox.y + sheetBox.height).toBeLessThanOrEqual(mapTabBox.y);
+      await expect(sheet.getByRole('link', { name: /2GIS/i })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Закрыть маршрут' }).click();
+      await expect(sheet).toHaveCount(0);
+    }
+
+    expect(errors).toEqual([]);
+  });
+});
