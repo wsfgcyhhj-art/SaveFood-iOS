@@ -5,6 +5,7 @@ import { rewardsApi } from '../api/rewards.api';
 import { EcoMap, type EcoMapCircle, type EcoMapMarker } from '../components/map/EcoMap';
 import { AchievementsSection } from '../components/ui/AchievementsSection';
 import { CategoryBadge } from '../components/ui/BadgePill';
+import { BottomSheet } from '../components/ui/BottomSheet';
 import { Button } from '../components/ui/Button';
 import { EmptyState, SafetyNote } from '../components/ui/EmptyState';
 import { Icon } from '../components/ui/Icon';
@@ -715,11 +716,8 @@ export function VolunteerMapPage() {
           <div className="map-results">
             <div className="route-summary" aria-live="polite">
               {chosen && target && (
-                <section className="card" aria-label="Маршрут доставки">
-                  <button type="button" className="icon-button route-summary-close" aria-label="Закрыть маршрут" onClick={() => setSelectedRequestId(null)}>
-                    <Icon name="x" />
-                  </button>
-                  <strong>
+                <BottomSheet onClose={() => setSelectedRequestId(null)} closeLabel="Закрыть маршрут">
+                  <strong className="number">
                     ~{target.distance.toFixed(1)} км по прямой · ~
                     {Math.max(1, Math.ceil((target.distance / speedKmh) * 60))} мин при {speedKmh}{' '}
                     км/ч
@@ -733,7 +731,7 @@ export function VolunteerMapPage() {
                   >
                     Открыть маршрут в 2GIS ↗
                   </a>
-                </section>
+                </BottomSheet>
               )}
             </div>
 

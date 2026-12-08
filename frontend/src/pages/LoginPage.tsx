@@ -118,6 +118,7 @@ export function LoginPage() {
         <ScreenHeader title={headerTitle} />
 
         <div className="scroll content narrow screen-enter">
+          <div className="card auth-card">
           <div className="tabs">
             <button
               type="button"
@@ -277,6 +278,7 @@ export function LoginPage() {
               onCredential={credential => { void handleGoogle(credential); }}
             />
           )}
+          </div>
 
           {demoRoles.length > 0 && (
             <>

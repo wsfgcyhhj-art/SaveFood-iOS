@@ -1,5 +1,4 @@
 const { test, expect } = require('@playwright/test');
-const { readFile } = require('node:fs/promises');
 
 const viewports = [
   { width: 390, height: 844 },
@@ -106,7 +105,7 @@ for (const viewport of viewports) {
       expect(failed).toEqual([]);
     });
 
-    test('скачивает карточку Stories 1080×1920 для завершённой заявки', async ({ page }) => {
+    test('завершённые заявки не содержат удалённый генератор Stories', async ({ page }) => {
       await page.route('**/api/v1/requests/my/**', async route => {
         const response = await route.fetch();
         const body = await response.json();
@@ -119,13 +118,7 @@ for (const viewport of viewports) {
       await page.getByRole('button', { name:'Отправитель', exact:true }).click();
       await expect(page.locator('[data-screen="auth"]')).toHaveCount(0);
       await scan(page, 'tracker', 'tracker');
-      const download = page.waitForEvent('download');
-      await page.getByRole('button', { name:'Скачать Stories' }).click();
-      const exported = await download;
-      const png = await readFile(await exported.path());
-      expect(exported.suggestedFilename()).toMatch(/^savefood-story-\d+\.png$/);
-      expect(png.readUInt32BE(16)).toBe(1080);
-      expect(png.readUInt32BE(20)).toBe(1920);
+      await expect(page.getByRole('button', { name:/Stories/i })).toHaveCount(0);
     });
   });
 }

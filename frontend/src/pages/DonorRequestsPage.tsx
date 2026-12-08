@@ -12,11 +12,9 @@ import { TabBar } from '../components/ui/TabBar';
 import { TelegramSection } from '../components/ui/TelegramModal';
 import { useAuth } from '../context/AuthContext';
 import { useDonorDraft } from '../context/DonorDraftContext';
-import { useConfig } from '../context/ConfigContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import type { AchievementsResponse, FoodRequest, LeaderboardEntry, TelegramLinkState } from '../types';
-import { downloadRescueStory } from '../utils/story';
 import { celebrate } from '../utils/format';
 import { REQUEST_STATUS } from '../types';
 
@@ -24,7 +22,6 @@ type RequestFilterTab = 'all' | 'active' | 'done';
 
 export function DonorRequestsPage() {
   const { user, refreshUser } = useAuth();
-  const { config } = useConfig();
   const { go } = useRouter();
   const { loadForEdit } = useDonorDraft();
   const { showMessage, showError } = useToast();
@@ -175,21 +172,6 @@ export function DonorRequestsPage() {
                       void handleCancel(id);
                     }}
                   />
-                  {config && r.status === REQUEST_STATUS.DELIVERED && (
-                    <Button
-                      variant="secondary"
-                      icon="download"
-                      onClick={() => {
-                        try {
-                          downloadRescueStory(r, config.impact_rates);
-                        } catch (error) {
-                          showError(error);
-                        }
-                      }}
-                    >
-                      Скачать Stories
-                    </Button>
-                  )}
                 </div>
               ))
             ) : (

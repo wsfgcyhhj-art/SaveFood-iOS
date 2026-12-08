@@ -1,0 +1,48 @@
+:root {
+  /* Colors: SaveFood Primitives & Semantic (Figma 01 — UI Kit 10-482) */
+  --bg-canvas: #F5F8F6;
+  --bg-surface: #FFFFFF;
+  --brand-primary: #16A34A;
+  --brand-primary-hover: #15803D;
+  --brand-soft: #DCFCE7;
+  --brand-hero-bg: #E9F9EE;
+  --brand-hero-border: #BBF7D0;
+  --brand-forest: #144329;
+  --brand-forest-tile: rgba(255, 255, 255, 0.08);
+  --brand-forest-border: rgba(255, 255, 255, 0.14);
+
+  --status-recycle: #F59E0B;
+  --status-recycle-soft: #FEF3C7;
+  --status-recycle-text: #B45309;
+  --status-dropoff: #0284C7;
+  --status-dropoff-soft: #E0F2FE;
+  --danger: #B42318;
+  --danger-soft: #FEE4E2;
+
+  --text-primary: #0F1F17;
+  --text-secondary: #52665A;
+  --border-subtle: #E2ECE6;
+
+  /* Spacing scale (8-point / Figma Geometry) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radius scale */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-card: 20px;
+  --radius-sheet: 24px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow: 0 4px 20px rgba(15, 31, 23, 0.04);
+  --shadow-overlay: 0 8px 24px rgba(15, 31, 23, 0.16);
+}

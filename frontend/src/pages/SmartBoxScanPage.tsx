@@ -399,12 +399,23 @@ export function SmartBoxScanPage() {
         />
 
         <div className="scroll content narrow screen-enter">
-          <section className="card smart-box-station-card" data-testid="smart-box-station-card">
-            <span className="eyebrow">PHYSICAL AI · СТАНЦИЯ ПРИЁМА</span>
+          <section className="card forest-card smart-box-station-card" data-testid="smart-box-station-card">
+            <span className="eyebrow" style={{ color: '#86EFAC' }}>PHYSICAL AI · СТАНЦИЯ ПРИЁМА</span>
             <h2>{station.name}</h2>
-            <p className="caption muted">{station.address}</p>
+            <p className="caption muted">{station.box_id} · {station.address}</p>
+            <div className="forest-tiles">
+              <div className="forest-tile">
+                <strong>{station.is_full ? 'Заполнена' : 'На связи'}</strong>
+                <span>статус</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{station.fill_percent}%</strong>
+                <span>заполнено</span>
+              </div>
+            </div>
             <a
               className="inline-link"
+              style={{ color: '#86EFAC' }}
               href={`/downloads/${encodeURIComponent(station.box_id)}-qr.png`}
               download={`${station.box_id}-qr.png`}
               data-testid="download-station-qr"

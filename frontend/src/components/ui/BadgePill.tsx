@@ -28,6 +28,14 @@ export function BadgePill({ children, tone = 'green', icon = 'leaf', className =
   );
 }
 
+export function ReviewBadge({ label = 'На проверке' }: { label?: string }) {
+  return (
+    <BadgePill tone="amber" icon="clock">
+      {label}
+    </BadgePill>
+  );
+}
+
 export function CategoryBadge({ category }: { category: FoodCategory }) {
   const { getCategoryLabel } = useConfig();
   if (category === FOOD_CATEGORY.NOT_FOOD) {
