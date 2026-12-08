@@ -45,4 +45,12 @@
   /* Elevation */
   --shadow: 0 4px 20px rgba(15, 31, 23, 0.04);
   --shadow-overlay: 0 8px 24px rgba(15, 31, 23, 0.16);
+
+  /* Liquid Glass TabBar */
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(245, 248, 246, 0.56) 100%);
+  --glass-border: rgba(255, 255, 255, 0.82);
+  --glass-shadow: 0 12px 32px rgba(15, 31, 23, 0.12), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(22, 163, 74, 0.08);
+  --glass-pill-bg: rgba(22, 163, 74, 0.14);
+  --glass-pill-border: rgba(22, 163, 74, 0.22);
+  --glass-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
