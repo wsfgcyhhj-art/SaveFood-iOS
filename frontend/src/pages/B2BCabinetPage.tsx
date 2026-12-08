@@ -8,6 +8,7 @@ import { BrandLogo } from '../components/ui/BrandLogo';
 import { SenderLiabilityConsent } from '../components/ui/LegalConsent';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
 import { RequestCard } from '../components/ui/RequestCard';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -297,6 +298,32 @@ export function B2BCabinetPage() {
         <ScreenHeader title="B2B-кабинет (Рестораны и Тойканы)" subtitle={profile?.name || ''} />
 
         <div className="scroll content narrow screen-enter">
+          <section className="card forest-card">
+            <span className="forest-badge-icon" aria-hidden="true">
+              <Icon name="wheat" />
+            </span>
+            <h2>{profile?.name || analytics?.name || 'B2B-партнёр'}</h2>
+            <p className="caption muted">B2B-кабинет · {config?.city ?? 'Бишкек'}</p>
+            <div className="forest-tiles">
+              <div className="forest-tile">
+                <strong>{formatSom(analytics?.total_savings_kgs)}</strong>
+                <span>сэкономлено</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{analytics?.saved_kg ?? 0} кг</strong>
+                <span>спасено еды</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{analytics?.co2_kg ?? 0} кг</strong>
+                <span>CO₂ предотвращено</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{analytics?.recycled_kg ?? 0} кг</strong>
+                <span>на переработку</span>
+              </div>
+            </div>
+          </section>
+
           <section className="card" data-testid="b2b-quick-box">
             <span className="eyebrow">Too Good To Go · 1 тап</span>
             <h3>Бокс конца смены в 1 клик</h3>

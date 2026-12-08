@@ -31,28 +31,31 @@ export function RequestCard({
   const isVolunteer = user?.role === USER_ROLE.VOLUNTEER;
   const isMine = Boolean(user && food.volunteer === user.id);
 
+  const isRecycle = food.final_category === 'RECYCLING';
+
   return (
-    <div className="card request" data-request-id={food.id}>
+    <div className="card request request-card" data-request-id={food.id}>
       {food.photo ? (
         <img className="food-photo" src={food.photo} alt={food.title || 'Фото еды'} loading="lazy" decoding="async" />
       ) : (
-        <div className="request-thumb">
-          <Icon name="package" />
+        <div className={`request-thumb ${isRecycle ? 'recycle' : ''}`.trim()}>
+          <Icon name={isRecycle ? 'recycle' : 'package'} />
         </div>
       )}
-      <h3>
-        {food.title || `Заявка #${food.id}`} · {food.weight_kg} кг
-      </h3>
-      <div className="row wrap">
-        <CategoryBadge category={food.final_category} />
-        <StatusBadge status={food.status} neutral />
+      <div className="row between wrap gap8">
+        <div className="row wrap gap8">
+          <CategoryBadge category={food.final_category} />
+          <StatusBadge status={food.status} neutral />
+        </div>
+        <strong className="number request-weight">{food.weight_kg} кг</strong>
       </div>
+      <h3>{food.title || `Заявка #${food.id}`}</h3>
       <StatusLine status={food.status} />
-      <p>{food.description}</p>
+      {food.description && <p className="muted">{food.description}</p>}
       <p className="caption muted">
         {food.address} · {food.pickup_time_window}
       </p>
-      <p className="caption">
+      <p className="caption green number">
         {food.points_awarded ? 'Начислено' : 'За забор'}: {food.points_reward} баллов
       </p>
 

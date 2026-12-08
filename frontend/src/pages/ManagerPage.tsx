@@ -95,14 +95,14 @@ export function ManagerPage() {
           <div className="card">
             <h2>{org?.name || ''}</h2>
             <BadgePill icon="shield-check">Верифицирована</BadgePill>
-            <div className="org-stat">
-              <div>
-                <strong className="number">{team.length}</strong>
-                <p className="caption muted">волонтёров</p>
+            <div className="metric-tiles">
+              <div className="metric-tile">
+                <strong>{team.length}</strong>
+                <span>волонтёров</span>
               </div>
-              <div>
-                <strong className="number">{totalDeliveries}</strong>
-                <p className="caption muted">доставок</p>
+              <div className="metric-tile">
+                <strong>{totalDeliveries}</strong>
+                <span>доставок</span>
               </div>
             </div>
           </div>

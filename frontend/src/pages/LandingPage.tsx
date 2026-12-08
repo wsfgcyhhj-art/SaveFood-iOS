@@ -91,51 +91,46 @@ export function LandingPage() {
 
         <div className="scroll screen-enter">
           <div className="home-intro">
-            <div className="home-hero">
-              <h1>
-                <span className="hero-accent">Спасаем</span> еду в {config.city_prepositional}
-              </h1>
-            </div>
-
             <div className="hero-card">
-              <div className="hero-card-top">
-                <div className="hero-card-copy">
-                  <p>Отдайте лишнюю еду курьеру за пару минут</p>
-                </div>
-                <img className="hero-card-photo" src="/assets/plov.jpg" alt="Домашний плов" />
+              <h1>
+                Спасаем еду в {config.city_prepositional}
+              </h1>
+              <p className="muted">
+                Отдайте лишнюю еду курьеру за пару минут. Пригодные продукты попадут к тем, кому они нужны, а органика — на переработку.
+              </p>
+              <div className="hero-actions">
+                <Button icon="plus" onClick={() => go('create')}>
+                  Отдать еду
+                </Button>
+                <Button variant="secondary" icon="map" onClick={() => go('map')}>
+                  Заявки рядом
+                </Button>
               </div>
-              <Button icon="plus" onClick={() => go('create')}>
-                Отдать еду
+              <img className="hero-photo-wide" src="/assets/plov.jpg" alt="Домашний плов" />
+              <Button
+                variant="ghost"
+                icon="camera"
+                data-testid="home-qr-scan-btn"
+                onClick={() => setQrScannerOpen(true)}
+              >
+                Сканировать QR эко-бокса
               </Button>
             </div>
 
-            <Button
-              variant="secondary"
-              icon="camera"
-              data-testid="home-qr-scan-btn"
-              onClick={() => setQrScannerOpen(true)}
-            >
-              Сканировать QR
-            </Button>
-
-            <Button variant="secondary" icon="map" onClick={() => go('map')}>
-              Карта заявок
-            </Button>
-
             <div className="card home-stats">
               <h3>Статистика</h3>
-              <div className="metrics">
-                <div className="metric">
+              <div className="metric-tiles">
+                <div className="metric-tile">
                   <strong>{stats?.saved_edible_weight_kg ?? 0} кг</strong>
-                  <p>еды спасено</p>
+                  <span>еды спасено</span>
                 </div>
-                <div className="metric">
+                <div className="metric-tile">
                   <strong>{stats?.recycled_weight_kg ?? 0} кг</strong>
-                  <p>на переработку</p>
+                  <span>на переработку</span>
                 </div>
-                <div className="metric">
+                <div className="metric-tile">
                   <strong>{stats?.total_requests ?? 0}</strong>
-                  <p>заявок</p>
+                  <span>заявок</span>
                 </div>
               </div>
             </div>
@@ -145,8 +140,12 @@ export function LandingPage() {
           <div className="home-impact">
             <section className="card impact-calculator">
               <h3>Калькулятор пользы</h3>
-              <label>
-                <strong id="weekly-value">{weeklyKg} кг</strong>
+              <p className="caption muted">Сколько еды вы можете передавать каждую неделю?</p>
+              <label className="column gap4">
+                <span className="row between">
+                  <span className="caption muted">Килограммы в неделю</span>
+                  <strong id="weekly-value" className="number">{weeklyKg} кг</strong>
+                </span>
                 <input
                   id="impact-slider"
                   type="range"
@@ -164,36 +163,38 @@ export function LandingPage() {
                 />
               </label>
               <div id="impact-result">
-                <div className="metrics">
-                  <div>
+                <div className="metric-tiles">
+                  <div className="metric-tile">
                     <strong>{impact.portions}</strong>
-                    <p>порций в год</p>
+                    <span>порций в год</span>
                   </div>
-                  <div>
+                  <div className="metric-tile">
                     <strong>{impact.co2} кг</strong>
-                    <p>CO₂ в год</p>
+                    <span>CO₂ в год</span>
                   </div>
-                  <div>
+                  <div className="metric-tile">
                     <strong>~{impact.points}</strong>
-                    <p>баллов в год</p>
+                    <span>баллов в год</span>
                   </div>
                 </div>
               </div>
-              <small>Оценка за год при еженедельной передаче</small>
+              <small className="muted">Оценка за год при еженедельной передаче</small>
             </section>
 
-            <section>
+            <section className="card">
               <h3>Последние заявки</h3>
               <div className="rescue-feed">
                 {recent.length > 0 ? (
                   recent.map(r => (
-                    <div key={r.id} className="card">
-                      <strong>
-                        {r.title || 'Партия еды'} · {r.weight_kg} кг
-                      </strong>
-                      <p>{r.address}</p>
-                      <small>
-                        {formatMinutesAgo(r.updated_at)} мин назад · {getStatusLabel(r.status)}
+                    <div key={r.id} className="metric-tile">
+                      <div className="row between gap8">
+                        <strong className="number">{r.weight_kg} кг</strong>
+                        <span className="caption muted">{getStatusLabel(r.status)}</span>
+                      </div>
+                      <strong>{r.title || 'Партия еды'}</strong>
+                      <p className="caption muted">{r.address}</p>
+                      <small className="muted">
+                        {formatMinutesAgo(r.updated_at)} мин назад
                       </small>
                     </div>
                   ))

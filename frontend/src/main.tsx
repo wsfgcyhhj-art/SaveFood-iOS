@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import 'leaflet/dist/leaflet.css';
+import './styles/tokens.css';
 import './styles/app.css';
 import './styles/admin.css';
 import './styles/responsive.css';

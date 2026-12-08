@@ -190,13 +190,21 @@ export function DonorCreatePage() {
         <article className="screen" data-screen="analyzing" aria-busy="true">
           <ScreenHeader title="Проверка фото" />
           <div className="scroll center">
-            <div className="vision-scanner">
-              <img src={photoUrl} alt="Анализируемое фото" />
-              <span className="scan-line" />
+            <div className="card center full" style={{ maxWidth: 460 }}>
+              <div className="vision-scanner">
+                <img src={photoUrl} alt="Анализируемое фото" />
+                <span className="scan-line" />
+              </div>
+              <Icon name="loader-circle" size="spinner" />
+              <h2>Анализируем фото…</h2>
+              <p className="muted">Gemini Vision определяет категорию, свежесть и условия хранения</p>
+              <div className="verdict-chip-row" aria-hidden="true">
+                <span className="verdict-chip">Съедобно</span>
+                <span className="verdict-chip">На переработку</span>
+                <span className="verdict-chip">Не еда</span>
+                <span className="verdict-chip">На проверке</span>
+              </div>
             </div>
-            <Icon name="loader-circle" size="spinner" />
-            <h2>Анализируем фото…</h2>
-            <p>Определяем категорию и хранение</p>
           </div>
         </article>
       </div>
@@ -385,7 +393,7 @@ export function DonorCreatePage() {
             </label>
 
           </div>
-          <div className="donor-form-column">
+          <div className="card donor-form-column">
             <label className="field">
               <span>Название еды</span>
               <input

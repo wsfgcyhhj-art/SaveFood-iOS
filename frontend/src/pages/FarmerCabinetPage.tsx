@@ -6,6 +6,7 @@ import { EcoMap, type EcoMapMarker } from '../components/map/EcoMap';
 import { AchievementsSection } from '../components/ui/AchievementsSection';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Skeleton } from '../components/ui/Skeleton';
 import { TabBar } from '../components/ui/TabBar';
@@ -170,6 +171,32 @@ export function FarmerCabinetPage() {
         <ScreenHeader title="Кабинет фермера" subtitle={farmer?.name || ''} />
 
         <div className="scroll content narrow screen-enter">
+          <section className="card forest-card">
+            <span className="forest-badge-icon" aria-hidden="true">
+              <Icon name="wheat" />
+            </span>
+            <h2>{farmer?.name || 'Эко-ферма'}</h2>
+            <p className="caption muted">{farmer?.address || 'Точка приёма'}</p>
+            <div className="forest-tiles">
+              <div className="forest-tile">
+                <strong>{farmer?.received_today_kg ?? 0} кг</strong>
+                <span>принято</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{farmer?.daily_limit_kg ?? 0} кг</strong>
+                <span>лимит в день</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{farmer?.remaining_kg ?? 0} кг</strong>
+                <span>остаток лимита</span>
+              </div>
+              <div className="forest-tile">
+                <strong>{incoming.length}</strong>
+                <span>партии ожидают</span>
+              </div>
+            </div>
+          </section>
+
           <section className="card">
             <h3>Моя точка приёма</h3>
             <p>{farmer?.address || ''}</p>
